@@ -447,6 +447,15 @@
     return 0;
   }
 
+  function limitUrgency(used, limit) {
+    var lim = limit == null || limit === '' ? null : Number(limit);
+    if (!(lim > 0)) return 'none';
+    var u = Number(used) || 0;
+    if (u >= lim) return 'full';
+    if (u >= lim * 0.8) return 'warn';
+    return 'none';
+  }
+
   function dayShift(day, n) {
     var p = String(day).split('-');
     var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n));
@@ -547,6 +556,7 @@
     computeStats: computeStats,
     computeBadges: computeBadges,
     heimwegLevel: heimwegLevel,
+    limitUrgency: limitUrgency,
     installMode: installMode,
     isIos: isIos,
     BADGE_DEFS: BADGE_DEFS,

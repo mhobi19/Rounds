@@ -95,6 +95,24 @@
       '</svg><div class="ring-num"><b>' + fmt(used) + '</b><small>' + esc(sub) + '</small></div></div>';
   }
 
+  function urgencyNotes(t, lp, lg) {
+    var items = [
+      { kind: 'Punkte-Limit', unit: 'Punkte', used: Number(t.points) || 0, lim: lp },
+      { kind: 'Alkohol-Limit', unit: 'g', used: Number(t.grams) || 0, lim: lg }
+    ];
+    var out = '';
+    items.forEach(function (i) {
+      var lvl = Logic.limitUrgency(i.used, i.lim);
+      if (lvl === 'none') return;
+      var text = lvl === 'full'
+        ? i.kind + ' erreicht. Ab jetzt gibt es dafür nichts mehr.'
+        : i.kind + ' fast erreicht. Noch ' + fmt(Math.max(0, i.lim - i.used)) + ' ' + i.unit + '.';
+      out += '<p class="urg ' + lvl + '" role="status">' + icon('alert') + '<span>' + esc(text) + '</span></p>';
+    });
+    if (out) return out + '<p class="tiny muted">Wasser, Essen, Pausen.</p>';
+    return (lp != null || lg != null) ? '<p class="tiny muted">Ab Limit gibt es keine Punkte mehr. Wasser, Essen, Pausen.</p>' : '';
+  }
+
   function tonightCard(state) {
     var g = state.group;
     var t = state.today || { points: 0, grams: 0, count: 0 };
@@ -105,7 +123,7 @@
     return '<div class="card tonight">' +
       '<div class="card-title">Dein Abend</div>' +
       '<div class="tonight-body">' + ring(t.points, lp) + '<div class="tonight-side">' + alc + cnt + '</div></div>' +
-      ((lp != null || lg != null) ? '<p class="tiny muted">Ab Limit gibt es keine Punkte mehr. Wasser, Essen, Pausen.</p>' : '') +
+      urgencyNotes(t, lp, lg) +
       '<button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' +
     '</div>';
   }

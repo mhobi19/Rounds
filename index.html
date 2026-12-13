@@ -12,7 +12,25 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>Runde</title>
+<title>Runde – Getränke tracken mit Freunden</title>
+<meta name="description" content="Runde: Logge Getränke mit Foto, sammle Punkte, vergleiche dich mit deinen Freunden und finde sicher nach Hause. Als App auf dem Handy installierbar.">
+<link rel="canonical" href="https://mhobi19.github.io/Runde/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Runde">
+<meta property="og:locale" content="de_DE">
+<meta property="og:url" content="https://mhobi19.github.io/Runde/">
+<meta property="og:title" content="Runde – Getränke tracken mit Freunden">
+<meta property="og:description" content="Getränke mit Foto loggen, Punkte sammeln, Rangliste und Karte mit deiner Gruppe. Mit Heimweg-Check.">
+<meta property="og:image" content="https://mhobi19.github.io/Runde/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Runde: goldener Orbit-Ring mit violettem Punkt auf dunklem Hintergrund">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Runde – Getränke tracken mit Freunden">
+<meta name="twitter:description" content="Getränke mit Foto loggen, Punkte sammeln, Rangliste und Karte mit deiner Gruppe.">
+<meta name="twitter:image" content="https://mhobi19.github.io/Runde/og.jpg">
+<meta name="twitter:image:alt" content="Runde: goldener Orbit-Ring mit violettem Punkt auf dunklem Hintergrund">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{
@@ -514,6 +532,230 @@ a.btn{text-decoration:none}
 .lb-next{right:10px}
 .lb-prev .ic{transform:rotate(90deg)}
 .lb-next .ic{transform:rotate(-90deg)}
+/*D3START*/
+/* ---------- Design-Pass 3: Feinschliff (Farben, Ränder, Radien, Bewegung, Zugänglichkeit) ---------- */
+
+/* Farben: erst Hex-Rückfall, darunter dieselben Werte in OKLCH. Alle Flächen teilen EINEN Farbton (285). */
+:root{
+  --s1:#181826;--s2:#21213a;--float:#262640;
+  --line:rgba(196,190,255,.13);--line-hi:rgba(196,190,255,.24);
+  --glass:rgba(26,26,42,.78);--glass-2:rgba(36,36,58,.86);
+  --hl:rgba(255,255,255,.055);--shade:rgba(6,4,22,.5);
+  --gold-08:rgba(212,175,55,.08);--gold-14:rgba(212,175,55,.14);--gold-30:rgba(212,175,55,.3);--gold-50:rgba(212,175,55,.5);
+  --vio-10:rgba(167,139,250,.1);--vio-35:rgba(167,139,250,.35);--vio-55:rgba(167,139,250,.55);
+  --bad-10:rgba(248,113,113,.1);--bad-50:rgba(248,113,113,.5);
+  --warn-10:rgba(251,191,36,.1);
+  --ri:8px;
+}
+@supports (color:oklch(0.5 0.1 100)){
+  :root{
+    --bg:oklch(.15 .025 285);--s1:oklch(.2 .03 285);--s2:oklch(.25 .038 285);--float:oklch(.285 .042 285);
+    --tx:oklch(.94 .015 295);--mut:oklch(.71 .04 285);
+    --line:oklch(.8 .07 285/.13);--line-hi:oklch(.8 .07 285/.24);
+    --glass:oklch(.2 .03 285/.78);--glass-2:oklch(.25 .036 285/.86);
+    --hl:oklch(1 0 0/.055);--shade:oklch(.1 .06 285/.55);
+    --gold-08:oklch(.76 .135 91/.08);--gold-14:oklch(.76 .135 91/.14);--gold-30:oklch(.76 .135 91/.3);--gold-50:oklch(.76 .135 91/.5);
+    --vio-10:oklch(.715 .157 293/.1);--vio-35:oklch(.715 .157 293/.35);--vio-55:oklch(.715 .157 293/.55);
+    --bad-10:oklch(.7 .17 22/.1);--bad-50:oklch(.7 .17 22/.5);
+    --warn-10:oklch(.83 .16 85/.1);
+  }
+}
+
+/* Sicht und Layout: nichts springt, nichts scrollt seitlich */
+html,body{overflow-x:hidden;overflow-x:clip}
+#view{overflow-x:hidden;overscroll-behavior-x:none}
+#screen-auth{min-height:100vh;min-height:100svh}
+#screen-app{height:100vh;height:100svh}
+.beam{height:118vh;height:118svh}
+
+/* Fokus-Ring bleibt immer sichtbar (Tastatur und Bedienhilfen) */
+:focus-visible{outline:2px solid var(--vio);outline-offset:3px}
+.btn.primary:focus-visible,#log-save:focus-visible{outline-color:var(--tx)}
+input:focus-visible,select:focus-visible{outline-offset:2px}
+
+/* Buttons: Text bricht nie um */
+.btn,.chip,.badge,.seg button,.linkbtn,.cam-link,.lg-feat,.tabs button,.cat,.gain-chip,.dispute-flag{white-space:nowrap}
+.chip{max-width:100%}
+
+/* Kleine Schrift nie dünn */
+.tiny,small,.stat-s,.stat-l,.tile-l,.ach-d,.ach-p,.nchart-axis,.gh-meta,.pop-sub,.pop-more,.post-who small,.who small,.shot-who small,.ticket-l,.maphint,.badge,.cb-n,.ring-num small,.cam-link,.pod small,.chip small,.msg,label{font-weight:500}
+.tabs button,em,.dispute-flag{font-weight:600}
+
+/* Zahlen im Code: Null mit Schrägstrich */
+.code span,code,kbd,pre,.mono{font-variant-numeric:slashed-zero;font-feature-settings:"zero" 1}
+
+/* Zitate hängen außerhalb des Textblocks, Hervorhebungen ragen über den Text hinaus */
+.quote{margin:0;text-indent:-.55em;hanging-punctuation:first allow-end}
+.rankline b,.gal-sum b,.hl{padding:0 .3em;margin:0 -.1em;border-radius:.4em;background:var(--gold-14);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+
+/* Icon-Strichstärke passt zur Schrift daneben */
+.ic{stroke-width:var(--sw,1.8)}
+.btn,.linkbtn,.tabs button,.seg button,.lg-feat,.cat{--sw:2}
+.badge,.sheet-head,.card h2,.gh,.pod,.ach b{--sw:2.3}
+.tabs .plus{--sw:2.4}
+.tabs .ic,.icon-btn .ic{--sw:2}
+
+/* Icon-Wechsel mit leichtem Weichzeichner */
+@keyframes iconswap{from{opacity:0;filter:blur(5px);transform:scale(.72)}to{opacity:1;filter:blur(0);transform:none}}
+.ic.swap,.tabs button.on .ic{animation:iconswap .3s cubic-bezier(.2,.8,.2,1)}
+
+/* Ränder: Alpha statt festem Hex, weniger Trennlinien */
+em{border-color:var(--vio-35)}
+.top{border-bottom:0}
+.tabs{border-top:0;background:var(--glass)}
+.sheet-foot{border-top:0;background:var(--s1)}
+.sec{border-top:0;padding-top:22px}
+.rec{border-top:0}
+.mcard .members li+li{border-top:0}
+.row{border-color:transparent}
+.tile,.ach{border-color:transparent;background-color:var(--glass-2)}
+.card,.post,.chip,.lg-form,.fold,.mcard,.lg-feat{border-color:var(--line)}
+.sheet-card::before{background:var(--line-hi)}
+
+/* Tiefe im Dunkeln: hellere Flächen statt schwacher Schatten, Schatten getönt */
+.card,.row,.post,.fold,.mcard,.lg-form{background-color:var(--glass);box-shadow:inset 0 1px 0 var(--hl)}
+.card,.row{-webkit-backdrop-filter:none;backdrop-filter:none}
+.row.first{box-shadow:inset 0 1px 0 var(--hl),0 8px 28px var(--gold-08)}
+.sheet-card{background:var(--s1);box-shadow:0 -20px 60px var(--shade),inset 0 1px 0 var(--hl)}
+.toast{background:var(--float);box-shadow:0 10px 30px var(--shade),inset 0 1px 0 var(--hl)}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--float);box-shadow:0 10px 30px var(--shade)}
+.post{box-shadow:0 14px 40px var(--shade),inset 0 1px 0 var(--hl)}
+.gh{box-shadow:0 16px 44px var(--shade),inset 0 1px 0 var(--hl)}
+.maptools .seg{box-shadow:0 10px 30px var(--shade)}
+.logo-mark{box-shadow:0 0 0 8px var(--gold-08),0 0 0 9px var(--gold-14),0 18px 40px var(--shade)}
+.pod .av{box-shadow:0 6px 18px var(--shade)}
+.gh-av{box-shadow:0 8px 22px var(--shade)}
+.mk{box-shadow:0 0 0 3px rgba(11,11,20,.7),0 8px 20px var(--shade)}
+@supports (color:color-mix(in oklch,red,blue)){
+  .pod .av{box-shadow:0 6px 18px color-mix(in oklch,var(--c) 40%,oklch(.1 .06 285))}
+  .gh-av{box-shadow:0 8px 22px color-mix(in oklch,var(--c) 40%,oklch(.1 .06 285))}
+  .mk{box-shadow:0 0 0 3px rgba(11,11,20,.7),0 8px 20px color-mix(in oklch,var(--c) 40%,oklch(.1 .06 285))}
+}
+
+/* Runde Ecken in runden Ecken: innen = außen minus Abstand */
+.card{border-radius:24px}
+.card .tile,.card .ach,.card .urg,.card .note,.card .alert,.card .pbar,.card .preview{border-radius:var(--ri)}
+.fold{border-radius:22px}
+.fold input,.fold select,.fold .btn{border-radius:var(--ri)}
+.gh{border-radius:26px;padding:16px}
+.gh .fold{border-radius:10px}
+.gh .fold input,.gh .fold select,.gh .fold .btn{border-radius:6px}
+.ticket{border-radius:24px;padding:16px}
+.ticket .code span,.ticket .btn{border-radius:var(--ri)}
+.pbar .btn{border-radius:6px}
+.lg-form{border-radius:26px;padding:16px}
+.lg-form input,.lg-form .btn{border-radius:10px}
+.sheet-body .preview,.sheet-body .photo-btn,.sheet-body .shot,.sheet-body .note{border-radius:var(--ri)}
+.sheet-foot .btn{border-radius:var(--ri)}
+.leaflet-container .pop-row img{border-radius:8px}
+
+/* Dringlichkeit in Worten, nicht nur in Rot */
+.urg{display:flex;align-items:flex-start;gap:8px;margin:0;padding:10px 12px;font-size:14px;font-weight:600;line-height:1.35}
+.urg .ic{width:20px;height:20px;margin-top:1px;--sw:2.2}
+.urg.warn{color:var(--warn);background:var(--warn-10)}
+.urg.full{color:var(--bad);background:var(--bad-10)}
+.bar.full i{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.3) 0 4px,transparent 4px 9px)}
+
+/* Bewegung bleibt flüssig: nur Transform und Opacity, keine Filter auf bewegten Flächen, nichts Unnötiges im Hintergrund */
+.ring .r-fg,.ring-wrap.full .r-fg{filter:none}
+.ring-wrap::before{content:"";position:absolute;inset:7px;border-radius:50%;box-shadow:0 0 22px var(--gold-30);opacity:.55;pointer-events:none}
+.ring-wrap.warn::before{box-shadow:0 0 22px rgba(251,191,36,.3)}
+.ring-wrap.full::before{box-shadow:0 0 22px rgba(248,113,113,.3)}
+.beam{mix-blend-mode:normal;opacity:.7}
+.grain{mix-blend-mode:normal;opacity:.035}
+.pod-crown,.lg-spin{will-change:transform}
+body:has(#sheet:not([hidden])) .beam,body:has(#sheet:not([hidden])) .bk,body:has(#sheet:not([hidden])) .lg-spin,
+body:has(#camera:not([hidden])) .beam,body:has(#camera:not([hidden])) .bk,
+body:has(#lightbox:not([hidden])) .beam,body:has(#lightbox:not([hidden])) .bk{animation-play-state:paused}
+
+/* Überlagerte Teile blenden als eine Gruppe ein und aus */
+.post,.ach,.row,.card,.sheet-card{isolation:isolate}
+@keyframes grpfade{from{opacity:0}to{opacity:1}}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
+.sheet,.lightbox{animation:grpfade .22s ease-out}
+.toast{animation:toastin .25s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){.sheet,.lightbox,.toast,.ic.swap,.tabs button.on .ic{animation:none}}
+
+/* Karussell läuft weich aus */
+.gal-days{-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,0.000) 0.0px,rgba(0,0,0,0.262) 4.2px,rgba(0,0,0,0.459) 7.5px,rgba(0,0,0,0.618) 10.3px,rgba(0,0,0,0.722) 12.4px,rgba(0,0,0,0.806) 14.3px,rgba(0,0,0,0.874) 16.1px,rgba(0,0,0,0.925) 17.6px,rgba(0,0,0,0.958) 18.9px,rgba(0,0,0,0.979) 20.0px,rgba(0,0,0,0.992) 20.9px,rgba(0,0,0,0.998) 21.6px,rgba(0,0,0,1.000) 22.0px,rgba(0,0,0,1.000) calc(100% - 36.0px),rgba(0,0,0,0.738) calc(100% - 29.2px),rgba(0,0,0,0.541) calc(100% - 23.8px),rgba(0,0,0,0.382) calc(100% - 19.1px),rgba(0,0,0,0.278) calc(100% - 15.7px),rgba(0,0,0,0.194) calc(100% - 12.6px),rgba(0,0,0,0.126) calc(100% - 9.7px),rgba(0,0,0,0.075) calc(100% - 7.1px),rgba(0,0,0,0.042) calc(100% - 5.0px),rgba(0,0,0,0.021) calc(100% - 3.2px),rgba(0,0,0,0.008) calc(100% - 1.7px),rgba(0,0,0,0.002) calc(100% - 0.6px),rgba(0,0,0,0.000) calc(100% - 0.0px));mask-image:linear-gradient(to right,rgba(0,0,0,0.000) 0.0px,rgba(0,0,0,0.262) 4.2px,rgba(0,0,0,0.459) 7.5px,rgba(0,0,0,0.618) 10.3px,rgba(0,0,0,0.722) 12.4px,rgba(0,0,0,0.806) 14.3px,rgba(0,0,0,0.874) 16.1px,rgba(0,0,0,0.925) 17.6px,rgba(0,0,0,0.958) 18.9px,rgba(0,0,0,0.979) 20.0px,rgba(0,0,0,0.992) 20.9px,rgba(0,0,0,0.998) 21.6px,rgba(0,0,0,1.000) 22.0px,rgba(0,0,0,1.000) calc(100% - 36.0px),rgba(0,0,0,0.738) calc(100% - 29.2px),rgba(0,0,0,0.541) calc(100% - 23.8px),rgba(0,0,0,0.382) calc(100% - 19.1px),rgba(0,0,0,0.278) calc(100% - 15.7px),rgba(0,0,0,0.194) calc(100% - 12.6px),rgba(0,0,0,0.126) calc(100% - 9.7px),rgba(0,0,0,0.075) calc(100% - 7.1px),rgba(0,0,0,0.042) calc(100% - 5.0px),rgba(0,0,0,0.021) calc(100% - 3.2px),rgba(0,0,0,0.008) calc(100% - 1.7px),rgba(0,0,0,0.002) calc(100% - 0.6px),rgba(0,0,0,0.000) calc(100% - 0.0px))}
+
+/* Verläufe: weiche (eased) Übergänge und OKLCH, damit nichts in der Mitte grau wird */
+@supports (background:linear-gradient(in oklch,red,blue)){
+  .shot-btn::after{background:linear-gradient(in oklch to top,oklch(.12 .03 285/0.840) 0.0%,oklch(.12 .03 285/0.620) 19.0%,oklch(.12 .03 285/0.454) 34.0%,oklch(.12 .03 285/0.321) 47.0%,oklch(.12 .03 285/0.234) 56.5%,oklch(.12 .03 285/0.163) 65.0%,oklch(.12 .03 285/0.106) 73.0%,oklch(.12 .03 285/0.063) 80.2%,oklch(.12 .03 285/0.035) 86.1%,oklch(.12 .03 285/0.018) 91.0%,oklch(.12 .03 285/0.007) 95.2%,oklch(.12 .03 285/0.002) 98.2%,oklch(.12 .03 285/0.000) 100.0%)}
+  .gal-tile::after{background:linear-gradient(in oklch to top,oklch(.12 .03 285/0.720) 0.0%,oklch(.12 .03 285/0.531) 19.0%,oklch(.12 .03 285/0.390) 34.0%,oklch(.12 .03 285/0.275) 47.0%,oklch(.12 .03 285/0.200) 56.5%,oklch(.12 .03 285/0.140) 65.0%,oklch(.12 .03 285/0.091) 73.0%,oklch(.12 .03 285/0.054) 80.2%,oklch(.12 .03 285/0.030) 86.1%,oklch(.12 .03 285/0.015) 91.0%,oklch(.12 .03 285/0.006) 95.2%,oklch(.12 .03 285/0.001) 98.2%,oklch(.12 .03 285/0.000) 100.0%)}
+  .dh::after{background:linear-gradient(in oklch 90deg,oklch(.8 .07 285/0.300) 0.0%,oklch(.8 .07 285/0.221) 19.0%,oklch(.8 .07 285/0.162) 34.0%,oklch(.8 .07 285/0.115) 47.0%,oklch(.8 .07 285/0.083) 56.5%,oklch(.8 .07 285/0.058) 65.0%,oklch(.8 .07 285/0.038) 73.0%,oklch(.8 .07 285/0.022) 80.2%,oklch(.8 .07 285/0.013) 86.1%,oklch(.8 .07 285/0.006) 91.0%,oklch(.8 .07 285/0.002) 95.2%,oklch(.8 .07 285/0.001) 98.2%,oklch(.8 .07 285/0.000) 100.0%)}
+  .tonight{background-image:linear-gradient(in oklch 160deg,oklch(.715 .157 293/0.140) 0.0%,oklch(.715 .157 293/0.103) 19.0%,oklch(.715 .157 293/0.076) 34.0%,oklch(.715 .157 293/0.053) 47.0%,oklch(.715 .157 293/0.039) 56.5%,oklch(.715 .157 293/0.027) 65.0%,oklch(.715 .157 293/0.018) 73.0%,oklch(.715 .157 293/0.011) 80.2%,oklch(.715 .157 293/0.006) 86.1%,oklch(.715 .157 293/0.003) 91.0%,oklch(.715 .157 293/0.001) 95.2%,oklch(.715 .157 293/0.000) 98.2%,oklch(.715 .157 293/0.000) 100.0%)}
+  .row.first{background-image:linear-gradient(in oklch 180deg,oklch(.76 .135 91/0.150) 0.0%,oklch(.76 .135 91/0.111) 19.0%,oklch(.76 .135 91/0.081) 34.0%,oklch(.76 .135 91/0.057) 47.0%,oklch(.76 .135 91/0.042) 56.5%,oklch(.76 .135 91/0.029) 65.0%,oklch(.76 .135 91/0.019) 73.0%,oklch(.76 .135 91/0.011) 80.2%,oklch(.76 .135 91/0.006) 86.1%,oklch(.76 .135 91/0.003) 91.0%,oklch(.76 .135 91/0.001) 95.2%,oklch(.76 .135 91/0.000) 98.2%,oklch(.76 .135 91/0.000) 100.0%)}
+  .preview{background-image:linear-gradient(in oklch 160deg,oklch(.76 .135 91/0.130) 0.0%,oklch(.76 .135 91/0.096) 19.0%,oklch(.76 .135 91/0.070) 34.0%,oklch(.76 .135 91/0.050) 47.0%,oklch(.76 .135 91/0.036) 56.5%,oklch(.76 .135 91/0.025) 65.0%,oklch(.76 .135 91/0.016) 73.0%,oklch(.76 .135 91/0.010) 80.2%,oklch(.76 .135 91/0.005) 86.1%,oklch(.76 .135 91/0.003) 91.0%,oklch(.76 .135 91/0.001) 95.2%,oklch(.76 .135 91/0.000) 98.2%,oklch(.76 .135 91/0.000) 100.0%)}
+  .pbar.inst{background-image:linear-gradient(in oklch 160deg,oklch(.715 .157 293/0.150) 0.0%,oklch(.715 .157 293/0.111) 19.0%,oklch(.715 .157 293/0.081) 34.0%,oklch(.715 .157 293/0.057) 47.0%,oklch(.715 .157 293/0.042) 56.5%,oklch(.715 .157 293/0.029) 65.0%,oklch(.715 .157 293/0.019) 73.0%,oklch(.715 .157 293/0.011) 80.2%,oklch(.715 .157 293/0.006) 86.1%,oklch(.715 .157 293/0.003) 91.0%,oklch(.715 .157 293/0.001) 95.2%,oklch(.715 .157 293/0.000) 98.2%,oklch(.715 .157 293/0.000) 100.0%)}
+  .cb-bar i{background:linear-gradient(in oklch 90deg,oklch(.715 .157 293),oklch(.76 .135 91))}
+  .tabs .plus{background:linear-gradient(in oklch 145deg,oklch(.83 .15 92),oklch(.64 .12 88))}
+  #log-save{background:linear-gradient(in oklch 180deg,oklch(.83 .15 92),oklch(.7 .13 90))}
+  .pod.p1 .pod-step{background:linear-gradient(in oklch 180deg,oklch(.76 .135 91),oklch(.5 .09 88))}
+  .pod.p2 .pod-step{background:linear-gradient(in oklch 180deg,oklch(.84 .02 285),oklch(.55 .03 285))}
+  .pod.p3 .pod-step{background:linear-gradient(in oklch 180deg,oklch(.66 .09 62),oklch(.4 .07 58))}
+  .top{background:linear-gradient(in oklch to bottom,oklch(.15 .025 285/0.940) 0.0%,oklch(.15 .025 285/0.694) 19.0%,oklch(.15 .025 285/0.509) 34.0%,oklch(.15 .025 285/0.359) 47.0%,oklch(.15 .025 285/0.261) 56.5%,oklch(.15 .025 285/0.182) 65.0%,oklch(.15 .025 285/0.118) 73.0%,oklch(.15 .025 285/0.070) 80.2%,oklch(.15 .025 285/0.039) 86.1%,oklch(.15 .025 285/0.020) 91.0%,oklch(.15 .025 285/0.008) 95.2%,oklch(.15 .025 285/0.002) 98.2%,oklch(.15 .025 285/0.000) 100.0%)}
+  .beam{-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,1.000) 0.0%,rgba(0,0,0,0.738) 14.8%,rgba(0,0,0,0.541) 26.5%,rgba(0,0,0,0.382) 36.7%,rgba(0,0,0,0.278) 44.1%,rgba(0,0,0,0.194) 50.7%,rgba(0,0,0,0.126) 56.9%,rgba(0,0,0,0.075) 62.6%,rgba(0,0,0,0.042) 67.2%,rgba(0,0,0,0.021) 71.0%,rgba(0,0,0,0.008) 74.3%,rgba(0,0,0,0.002) 76.6%,rgba(0,0,0,0.000) 78.0%);mask-image:linear-gradient(to bottom,rgba(0,0,0,1.000) 0.0%,rgba(0,0,0,0.738) 14.8%,rgba(0,0,0,0.541) 26.5%,rgba(0,0,0,0.382) 36.7%,rgba(0,0,0,0.278) 44.1%,rgba(0,0,0,0.194) 50.7%,rgba(0,0,0,0.126) 56.9%,rgba(0,0,0,0.075) 62.6%,rgba(0,0,0,0.042) 67.2%,rgba(0,0,0,0.021) 71.0%,rgba(0,0,0,0.008) 74.3%,rgba(0,0,0,0.002) 76.6%,rgba(0,0,0,0.000) 78.0%)}
+}
+.pos.p2{background:oklch(.84 .02 285)}
+
+/* ---------- Bewegung: fühlt sich wie ein Apple-Gerät an ---------- */
+:root{--out:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.45,.64,1);interpolate-size:allow-keywords}
+@supports (transition-timing-function:linear(0,1)){:root{--spring:linear(0,0.046,0.159,0.308,0.469,0.623,0.76,0.874,0.962,1.025,1.066,1.087,1.095,1.091,1.081,1.068,1.052,1.038,1.024,1.013,1.005,0.998,0.994,0.992,0.991,0.991,0.992,0.993,0.995,0.996,0.998,0.999,0.999,1,1)}}
+html,a,button,input,select,summary,label,[data-action]{touch-action:manipulation}
+
+/* Druck: auf 0,97 herunter, mit Feder zurück (nie von 0 skalieren) */
+.btn,.chip,.cat,.tabs button,.seg button,.linkbtn,.icon-btn,.gal-tile,.shot-btn,.cam-link,.fold>summary,.gh-edit{transition:transform .5s var(--spring),background-color .2s,border-color .2s,color .2s,opacity .2s}
+.btn:active,.chip:active,.cat:active,.tabs button:active,.seg button:active,.linkbtn:active,.icon-btn:active,.gal-tile:active,.shot-btn:active,.cam-link:active,.fold>summary:active{transform:scale(.97);transition-duration:.08s,.2s,.2s,.2s,.2s}
+.btn[disabled]:active{transform:none}
+
+/* Eingänge starten bei 0,97 statt bei null */
+@keyframes zoomin{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes sheetup{from{opacity:0;transform:translateY(24px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,12px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes iconswap{from{opacity:0;filter:blur(5px);transform:scale(.85)}to{opacity:1;filter:blur(0);transform:none}}
+.sheet.enter .sheet-card{animation:sheetup .45s var(--spring)}
+.lightbox img{animation:zoomin .3s var(--out)}
+.leaflet-popup-content-wrapper{animation:zoomin .25s var(--out)}
+#view.anim .gain-chip:not(.wait),#view.anim .rankline b{animation:pop .5s var(--spring) .3s both}
+
+/* Falsche Eingabe: schütteln, nicht nur rot */
+@keyframes shake{0%,100%{transform:none}15%{transform:translateX(-9px)}30%{transform:translateX(8px)}45%{transform:translateX(-6px)}60%{transform:translateX(5px)}75%{transform:translateX(-3px)}90%{transform:translateX(2px)}}
+.shake{animation:shake .5s cubic-bezier(.36,.07,.19,.97)}
+input[aria-invalid=true]{border-color:var(--bad-50);background-color:var(--bad-10)}
+input[type=checkbox][aria-invalid=true]{outline:2px solid var(--bad-50);outline-offset:2px}
+
+/* Wechsel in Richtung: Tabs und Umschalter schieben von rechts oder links herein */
+@keyframes slidenext{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes slideprev{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+#view.anim[data-dir=next] :is(.post,.row,.card){animation-name:slidenext}
+#view.anim[data-dir=prev] :is(.post,.row,.card){animation-name:slideprev}
+#screen-auth[data-dir=next] .lg-form{animation:slidenext .34s var(--out) both}
+#screen-auth[data-dir=prev] .lg-form{animation:slideprev .34s var(--out) both}
+
+/* Aufklappen weich (Chrome und Edge; Safari klappt weiter ohne Animation auf) */
+@supports selector(::details-content){
+  .fold{gap:0}
+  .fold>summary,.fold[open]>summary{margin-bottom:0}
+  .fold::details-content{display:flex;flex-direction:column;gap:12px;block-size:0;overflow:clip;transition:block-size .32s var(--out),content-visibility .32s allow-discrete,padding-top .32s var(--out)}
+  .fold[open]::details-content{block-size:auto;padding-top:12px}
+}
+
+/* Tippflächen mindestens 44 Pixel (Fitts) */
+.icon-btn{width:44px;height:44px}
+.seg button,.chip{min-height:44px}
+.linkbtn{min-height:44px;display:inline-flex;align-items:center}
+.fold>summary{min-height:44px}
+
+@media (prefers-reduced-motion:reduce){
+  .btn,.chip,.cat,.tabs button,.seg button,.linkbtn,.icon-btn,.gal-tile,.shot-btn,.cam-link,.fold>summary{transition:none}
+  .btn:active,.chip:active,.cat:active,.tabs button:active,.seg button:active,.linkbtn:active,.icon-btn:active,.gal-tile:active,.shot-btn:active,.cam-link:active,.fold>summary:active{transform:none}
+  .sheet.enter .sheet-card,.lightbox img,.leaflet-popup-content-wrapper,.shake,#screen-auth .lg-form,#view.anim .gain-chip,#view.anim .rankline b{animation:none}
+  .fold::details-content{transition:none}
+}
+
+/*D3END*/
 </style>
 </head>
 <body>
@@ -548,6 +790,7 @@ a.btn{text-decoration:none}
   <symbol id="i-b-weltenbummler" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
   <symbol id="i-b-sieger" viewBox="0 0 24 24"><path d="M4 19h16M5 18 3.5 8 9 12l3-7 3 7 5.5-4L19 18z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
 </svg>
 

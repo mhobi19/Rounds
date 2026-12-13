@@ -230,12 +230,19 @@
     var pw = String(fd.get('password') || '');
     var btn = form.querySelector('button[type=submit]');
     setMsg('auth-msg', '');
-    if (!email || !pw) { setMsg('auth-msg', 'Bitte E-Mail und Passwort eingeben.'); return; }
+    form.querySelectorAll('[aria-invalid]').forEach(function (i) { i.removeAttribute('aria-invalid'); });
+    function fail(text, field) {
+      setMsg('auth-msg', text);
+      var f = field && form.querySelector('[name=' + field + ']');
+      if (f) f.setAttribute('aria-invalid', 'true');
+      shake(form);
+    }
+    if (!email || !pw) { fail('Bitte E-Mail und Passwort eingeben.', !email ? 'email' : 'password'); return; }
     if (mode === 'signup') {
       var name = String(fd.get('name') || '').trim();
-      if (name.length < 2 || name.length > 24) { setMsg('auth-msg', 'Name: 2 bis 24 Zeichen.'); return; }
-      if (pw.length < 8) { setMsg('auth-msg', 'Passwort: mindestens 8 Zeichen.'); return; }
-      if (!fd.get('adult')) { setMsg('auth-msg', 'Die App ist nur für Personen ab 18.'); return; }
+      if (name.length < 2 || name.length > 24) { fail('Name: 2 bis 24 Zeichen.', 'name'); return; }
+      if (pw.length < 8) { fail('Passwort: mindestens 8 Zeichen.', 'password'); return; }
+      if (!fd.get('adult')) { fail('Die App ist nur für Personen ab 18.', 'adult'); return; }
     }
     try { localStorage.setItem(KEEP_KEY, fd.get('keep') ? '1' : '0'); } catch (e) { logError('Angemeldet bleiben speichern', e); }
     btn.disabled = true;
@@ -256,7 +263,7 @@
       await enterApp();
     } catch (e) {
       logError('Anmeldung', e);
-      setMsg('auth-msg', humanError(e));
+      fail(humanError(e), mode === 'login' ? 'password' : null);
     } finally {
       btn.disabled = false;
     }
@@ -462,7 +469,7 @@
     state.log = null;
     var s = $('sheet');
     s.innerHTML = Views.heimwegView({ grams: grams, level: level });
-    s.hidden = false;
+    showSheet(s);
     document.body.style.overflow = 'hidden';
   }
 
@@ -700,6 +707,8 @@
     else html = Views.rankView(state);
     if (state.tab !== 'map') html = Views.pendingBar(state) + (state.tab === 'rank' ? Views.installBanner(state) : '') + html;
     view.classList.toggle('anim', !soft);
+    if (!soft && slideDir) view.setAttribute('data-dir', slideDir); else view.removeAttribute('data-dir');
+    slideDir = null;
     view.innerHTML = html;
     view.scrollTop = soft ? scroll : 0;
     hydratePhotos(view);
@@ -717,6 +726,8 @@
   }
 
   function switchTab(tab) {
+    var from = TAB_ORDER.indexOf(state.tab), to = TAB_ORDER.indexOf(tab);
+    slideDir = from === to || from < 0 || to < 0 ? null : (to > from ? 'next' : 'prev');
     state.tab = tab;
     render(false);
   }
@@ -833,12 +844,31 @@
     loadToday().then(function () { if (state.log === ls) updateLogUI(); });
   }
 
+  function showSheet(s) {
+    var opening = s.hidden;
+    s.hidden = false;
+    if (!opening) return;
+    s.classList.add('enter');
+    setTimeout(function () { s.classList.remove('enter'); }, 520);
+  }
+
+  function shake(el) {
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+    setTimeout(function () { el.classList.remove('shake'); }, 600);
+  }
+
+  var TAB_ORDER = ['rank', 'feed', 'map', 'group'];
+  var slideDir = null;
+
   function renderSheet() {
     var s = $('sheet');
     var body = s.querySelector('.sheet-body');
     var scroll = body ? body.scrollTop : 0;
     s.innerHTML = Views.logSheetView(state.log, logCtx());
-    s.hidden = false;
+    showSheet(s);
     document.body.style.overflow = 'hidden';
     var nb = s.querySelector('.sheet-body');
     if (nb) nb.scrollTop = scroll;
@@ -1157,19 +1187,41 @@
     toast(msg, 'good');
   }
 
+  function swapIcon(btn, to, back) {
+    var use = btn && btn.querySelector ? btn.querySelector('use') : null;
+    if (!use) return;
+    var svg = use.parentNode;
+    function put(name) {
+      use.setAttribute('href', '#i-' + name);
+      svg.classList.remove('swap');
+      void svg.getBoundingClientRect();
+      svg.classList.add('swap');
+    }
+    put(to);
+    setTimeout(function () { if (btn.isConnected) put(back); }, 1600);
+  }
+
   function copyText(text, okMsg) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, function (e) {
+      return navigator.clipboard.writeText(text).then(function () { toast(okMsg); return true; }, function (e) {
         logError('Kopieren', e);
         toast('Kopieren nicht möglich. Code: ' + text);
+        return false;
       });
-    } else {
-      toast('Code: ' + text, null, 6000);
     }
+    toast('Code: ' + text, null, 6000);
+    return Promise.resolve(false);
   }
 
   var actions = {
-    'auth-mode': function (t) { state.authMode = t.getAttribute('data-mode'); showAuth(); },
+    'auth-mode': function (t) {
+      var m = t.getAttribute('data-mode');
+      var dir = m === state.authMode ? null : (m === 'signup' ? 'next' : 'prev');
+      state.authMode = m;
+      showAuth();
+      var a = $('screen-auth');
+      if (dir && a) { a.setAttribute('data-dir', dir); setTimeout(function () { a.removeAttribute('data-dir'); }, 450); }
+    },
     'refresh': function () { toast('Aktualisiere…', null, 900); refreshGroupData(false); },
     'rankmode': function (t) {
       state.rankMode = t.getAttribute('data-mode') === 'stats' ? 'stats' : 'board';
@@ -1195,7 +1247,7 @@
       state.log = null;
       var s = $('sheet');
       s.innerHTML = Views.installSheet(state.installMode);
-      s.hidden = false;
+      showSheet(s);
       document.body.style.overflow = 'hidden';
     },
     'dismiss-install': function () { dismissInstall(); render(true); },
@@ -1244,7 +1296,9 @@
       showLightbox(c.url, '', false);
     },
     'feedmode': function (t) {
-      state.feedMode = t.getAttribute('data-mode') === 'gallery' ? 'gallery' : 'feed';
+      var nextMode = t.getAttribute('data-mode') === 'gallery' ? 'gallery' : 'feed';
+      slideDir = nextMode === state.feedMode ? null : (nextMode === 'gallery' ? 'next' : 'prev');
+      state.feedMode = nextMode;
       render(false);
       if (state.feedMode === 'gallery') loadGallery();
     },
@@ -1306,7 +1360,9 @@
       if (r.error) { logError('delete_group', r.error); toast(humanError(r.error), 'bad'); return; }
       await afterGroupGone('Gruppe gelöscht.');
     },
-    'copy-code': function () { copyText(state.group.invite_code, 'Code kopiert.'); },
+    'copy-code': function (t) {
+      return copyText(state.group.invite_code, 'Code kopiert.').then(function (ok) { if (ok) swapIcon(t, 'check', 'copy'); });
+    },
     'share-code': function () {
       var url = location.origin + location.pathname.replace(/index\.html$/, '');
       var text = 'Tritt meiner Runde bei. Code: ' + state.group.invite_code + ' – ' + url;
