@@ -511,6 +511,8 @@
     var manage = isAdmin
       ? '<details class="fold danger-zone" id="manage-fold"' + (state.manageOpen ? ' open' : '') + '><summary>Gruppe verwalten</summary>' +
           '<p class="tiny muted">Nur du kannst Mitglieder entfernen und die Gruppe löschen. Nach einem Rauswurf: neuen Code erzeugen, sonst kommt die Person mit dem alten Code wieder rein.</p>' +
+          '<button class="btn wide" data-action="export-csv">' + icon('share') + 'Sicherung als Tabelle laden</button>' +
+          '<p class="tiny muted">Alle Getränke deiner Gruppe als CSV-Datei, zum Aufheben oder Öffnen in Excel. Fotos sind nicht dabei.</p>' +
           '<button class="btn wide" data-action="reset-code">Neuen Einladungscode erzeugen</button>' +
           '<button class="btn danger wide" data-action="delete-group">Gruppe löschen</button>' +
         '</details>'

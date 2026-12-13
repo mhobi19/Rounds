@@ -447,6 +447,58 @@
     return 0;
   }
 
+  var COMMON_PW = ['12345678', '123456789', '1234567890', '87654321', '12341234', '11111111', '00000000', 'password', 'passwort',
+    'password1', 'passwort1', 'qwertyui', 'qwertzui', 'qwerty123', 'qwertz123', 'abcd1234', 'abc12345', 'test1234', 'iloveyou',
+    'letmein1', 'admin123', 'welcome1', 'runde123', 'sommer123'];
+
+  function weakPassword(pw, email, name) {
+    var p = String(pw == null ? '' : pw).toLowerCase();
+    if (!p) return false;
+    if (COMMON_PW.indexOf(p) >= 0) return true;
+    if (/^(.)\1+$/.test(p)) return true;
+    if (/^\d+$/.test(p)) return true;
+    var local = String(email || '').split('@')[0].toLowerCase();
+    if (local.length >= 4 && p.indexOf(local) >= 0) return true;
+    var n = String(name || '').toLowerCase().trim();
+    if (n.length >= 4 && p.indexOf(n) >= 0) return true;
+    return false;
+  }
+
+  var KNOWN_MSG = /^(Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+
+  function knownServerMessage(m) {
+    return KNOWN_MSG.test(String(m == null ? '' : m));
+  }
+
+  function csvCell(v) {
+    var t = v == null ? '' : String(v);
+    if (/^[=+@\t\r]/.test(t) || /^-[^0-9.,]/.test(t)) t = "'" + t;
+    if (/[";\r\n]/.test(t)) t = '"' + t.replace(/"/g, '""') + '"';
+    return t;
+  }
+
+  function num(v) {
+    return v == null || v === '' ? '' : String(v).replace('.', ',');
+  }
+
+  function drinksCsv(list) {
+    var head = ['Datum', 'Uhrzeit', 'Person', 'Getränk', 'Kategorie', 'Alkohol %', 'Menge ml', 'Alkohol g', 'Punkte'];
+    var lines = [head.map(csvCell).join(';')];
+    (list || []).forEach(function (d) {
+      var who = d.profiles && d.profiles.display_name ? d.profiles.display_name : '';
+      lines.push([d.party_day, clock(d.created_at), who, d.name, d.category, num(d.abv), d.volume_ml, num(d.alcohol_g), num(d.points)]
+        .map(csvCell).join(';'));
+    });
+    return '\ufeff' + lines.join('\r\n') + '\r\n';
+  }
+
+  function fileSlug(name) {
+    var t = String(name == null ? '' : name).toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return t || 'gruppe';
+  }
+
   function limitUrgency(used, limit) {
     var lim = limit == null || limit === '' ? null : Number(limit);
     if (!(lim > 0)) return 'none';
@@ -557,6 +609,11 @@
     computeBadges: computeBadges,
     heimwegLevel: heimwegLevel,
     limitUrgency: limitUrgency,
+    weakPassword: weakPassword,
+    knownServerMessage: knownServerMessage,
+    csvCell: csvCell,
+    drinksCsv: drinksCsv,
+    fileSlug: fileSlug,
     installMode: installMode,
     isIos: isIos,
     BADGE_DEFS: BADGE_DEFS,

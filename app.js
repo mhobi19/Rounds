@@ -117,8 +117,12 @@
     if (/row-level security|violates row/i.test(m)) return 'Keine Berechtigung (Foto-Speicher oder Gruppe). Prüfe die Datenbank-Einrichtung.';
     if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Keine Verbindung. Bitte Internet prüfen.';
     if (/jwt expired/i.test(m)) return 'Sitzung abgelaufen. Bitte neu anmelden.';
-    if (/could not find the function|schema cache/i.test(m)) return 'Die Datenbank ist noch nicht aktualisiert. migration_paket5.sql im Supabase SQL-Editor ausführen.';
-    return m;
+    if (/could not find the function|schema cache/i.test(m)) return 'Die Datenbank ist noch nicht aktualisiert. Die neueste migration_paket-Datei im Supabase SQL-Editor ausführen.';
+    if (/maximum allowed size|payload too large/i.test(m)) return 'Das Foto ist zu groß.';
+    if (/mime type/i.test(m)) return 'Nur Fotos (JPEG) sind erlaubt.';
+    if (/^offline$/i.test(m)) return 'Keine Verbindung. Bitte Internet prüfen.';
+    if (Logic.knownServerMessage(m)) return m;
+    return 'Das hat nicht geklappt. Bitte später nochmal versuchen.';
   }
 
   function uuid() {
@@ -141,6 +145,10 @@
   }
 
   /* ---------- Start ---------- */
+  document.addEventListener('securitypolicyviolation', function (e) {
+    logError('Von der Sicherheitsregel blockiert', new Error(e.blockedURI + ' (' + e.violatedDirective + ')'));
+  });
+
   async function init() {
     state.prefs = loadPrefs();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
@@ -223,6 +231,9 @@
     closeSheet();
   }
 
+  var authFails = 0;
+  var authLockUntil = 0;
+
   async function onAuthSubmit(form) {
     var mode = form.getAttribute('data-mode');
     var fd = new FormData(form);
@@ -238,10 +249,15 @@
       shake(form);
     }
     if (!email || !pw) { fail('Bitte E-Mail und Passwort eingeben.', !email ? 'email' : 'password'); return; }
+    if (mode === 'login' && Date.now() < authLockUntil) {
+      fail('Zu viele Versuche. Bitte ' + Math.ceil((authLockUntil - Date.now()) / 1000) + ' Sekunden warten.', 'password');
+      return;
+    }
     if (mode === 'signup') {
       var name = String(fd.get('name') || '').trim();
       if (name.length < 2 || name.length > 24) { fail('Name: 2 bis 24 Zeichen.', 'name'); return; }
       if (pw.length < 8) { fail('Passwort: mindestens 8 Zeichen.', 'password'); return; }
+      if (Logic.weakPassword(pw, email, name)) { fail('Dieses Passwort ist zu leicht zu erraten. Nimm etwas Längeres, ohne Zahlenreihe oder Namen.', 'password'); return; }
       if (!fd.get('adult')) { fail('Die App ist nur für Personen ab 18.', 'adult'); return; }
     }
     try { localStorage.setItem(KEEP_KEY, fd.get('keep') ? '1' : '0'); } catch (e) { logError('Angemeldet bleiben speichern', e); }
@@ -258,11 +274,16 @@
       } else {
         r = await sb.auth.signInWithPassword({ email: email, password: pw });
         if (r.error) throw r.error;
+        authFails = 0;
       }
       state.session = r.data.session;
       await enterApp();
     } catch (e) {
       logError('Anmeldung', e);
+      if (mode === 'login') {
+        authFails++;
+        if (authFails >= 5) { authFails = 0; authLockUntil = Date.now() + 30000; }
+      }
       fail(humanError(e), mode === 'login' ? 'password' : null);
     } finally {
       btn.disabled = false;
@@ -1187,6 +1208,18 @@
     toast(msg, 'good');
   }
 
+  function downloadText(name, text) {
+    var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
   function swapIcon(btn, to, back) {
     var use = btn && btn.querySelector ? btn.querySelector('use') : null;
     if (!use) return;
@@ -1360,6 +1393,25 @@
       if (r.error) { logError('delete_group', r.error); toast(humanError(r.error), 'bad'); return; }
       await afterGroupGone('Gruppe gelöscht.');
     },
+    'export-csv': async function (t) {
+      if (!state.group || state.group.role !== 'admin') return;
+      if (navigator.onLine === false || state.offline) { toast('Sicherung geht nur mit Internet.', 'bad'); return; }
+      t.disabled = true;
+      try {
+        var r = await sb.from('drinks')
+          .select('party_day,created_at,name,category,abv,volume_ml,alcohol_g,points,profiles!drinks_user_id_fkey(display_name)')
+          .eq('group_id', state.group.id).order('created_at', { ascending: true }).limit(20000);
+        if (r.error) throw r.error;
+        var rows = r.data || [];
+        downloadText('runde-' + Logic.fileSlug(state.group.name) + '-' + new Date().toISOString().slice(0, 10) + '.csv', Logic.drinksCsv(rows));
+        toast('Sicherung gespeichert: ' + rows.length + ' Getränke.', 'good');
+      } catch (e) {
+        logError('CSV-Sicherung', e);
+        toast(humanError(e), 'bad');
+      } finally {
+        t.disabled = false;
+      }
+    },
     'copy-code': function (t) {
       return copyText(state.group.invite_code, 'Code kopiert.').then(function (ok) { if (ok) swapIcon(t, 'check', 'copy'); });
     },
@@ -1390,6 +1442,7 @@
     setMsg(errId, '');
     var r = await sb.rpc(rpcName, args);
     if (r.error) { logError(rpcName, r.error); setMsg(errId, humanError(r.error)); return; }
+    if (rpcName === 'join_group' && !r.data) { setMsg(errId, 'Code unbekannt. Prüfe die Schreibweise.'); shake(form); return; }
     var id = r.data;
     try {
       await loadGroups();
