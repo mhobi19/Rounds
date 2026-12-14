@@ -45,8 +45,8 @@
     var signup = mode === 'signup';
     return '' +
       '<div class="auth-card lg">' +
-        '<div class="lg-hero" aria-hidden="true"><span class="lg-glass g1">' + ill('wein') + '</span><span class="lg-glass g2">' + ill('bier') + '</span><span class="lg-glass g3">' + ill('cocktail') + '</span></div>' +
-        '<h1>Runde</h1>' +
+        '<div class="lg-hero" aria-hidden="true"><span class="lg-glass g1">' + ill('wein') + '</span><span class="lg-glass g2">' + ill('logo') + '</span><span class="lg-glass g3">' + ill('cocktail') + '</span></div>' +
+        '<h1>Rounds</h1>' +
         '<p class="muted center">Getränke tracken, Rangliste, Karte. Mit deinen Freunden.</p>' +
         '<div class="lg-feats"><span class="lg-feat">' + icon('trophy') + 'Rangliste</span><span class="lg-feat">' + icon('camera') + 'Fotobeweis</span><span class="lg-feat">' + icon('map') + 'Karte</span></div>' +
         seg('auth-mode', 'mode', [{ value: 'login', label: 'Anmelden' }, { value: 'signup', label: 'Registrieren' }], signup ? 'signup' : 'login') +
@@ -255,14 +255,14 @@
   /* ---------- App installieren ---------- */
   function installSteps(mode) {
     if (mode === 'prompt') {
-      return '<p class="muted">Runde bekommt ein eigenes Icon und startet im Vollbild, ohne Browserleiste.</p>' +
+      return '<p class="muted">Rounds bekommt ein eigenes Icon und startet im Vollbild, ohne Browserleiste.</p>' +
         '<button class="btn primary wide" data-action="open-install">Jetzt installieren</button>';
     }
     var steps = [
       ['share', 'Öffne die Seite in Safari und tippe auf das Teilen-Symbol.'],
       ['plus', 'Wähle „Zum Home-Bildschirm“.'],
       ['check', 'Tippe oben rechts auf „Hinzufügen“.'],
-      ['glass', 'Öffne Runde ab jetzt über das Icon.']
+      ['glass', 'Öffne Rounds ab jetzt über das Icon.']
     ];
     return '<ol class="isteps">' + steps.map(function (s) {
       return '<li>' + icon(s[0]) + '<span>' + esc(s[1]) + '</span></li>';

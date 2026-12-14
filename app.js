@@ -593,7 +593,7 @@
   function renderGroupSelect() {
     var sel = $('group-select');
     if (!state.groups.length) {
-      sel.innerHTML = '<option>Runde</option>';
+      sel.innerHTML = '<option>Rounds</option>';
       sel.disabled = true;
       return;
     }
@@ -1642,9 +1642,9 @@
     },
     'share-code': function () {
       var url = location.origin + location.pathname.replace(/index\.html$/, '');
-      var text = 'Tritt meiner Runde bei. Code: ' + state.group.invite_code + ' – ' + url;
+      var text = 'Tritt meiner Runde in Rounds bei. Code: ' + state.group.invite_code + ' – ' + url;
       if (navigator.share) {
-        navigator.share({ title: 'Runde', text: text }).catch(function (e) { if (e && e.name !== 'AbortError') logError('Teilen', e); });
+        navigator.share({ title: 'Rounds', text: text }).catch(function (e) { if (e && e.name !== 'AbortError') logError('Teilen', e); });
       } else {
         copyText(text, 'Einladung kopiert.');
       }
