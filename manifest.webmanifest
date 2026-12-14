@@ -1,14 +1,14 @@
 {
-  "name": "Runde",
-  "short_name": "Runde",
+  "name": "Rounds",
+  "short_name": "Rounds",
   "description": "Getränke tracken, Rangliste und Karte für deine Freunde.",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b0b14",
-  "theme_color": "#0b0b14",
+  "background_color": "#12080d",
+  "theme_color": "#12080d",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
