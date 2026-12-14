@@ -57,7 +57,7 @@
     { key: 'sexonthebeach', name: 'Sex on the Beach', category: 'cocktail', abv: 10 }
   ];
 
-  var COLORS = ['#D4AF37', '#A78BFA', '#34D399', '#F87171', '#60A5FA', '#FB923C', '#F472B6', '#2DD4BF', '#A3E635', '#E879F9'];
+  var COLORS = ['#c9a45c', '#8f9bb3', '#7fa38b', '#c0776a', '#6f8fc2', '#c98a4b', '#b0869f', '#6aa5a0', '#a3ac6b', '#9d8fc0'];
 
   function categoryByKey(key) {
     for (var i = 0; i < CATEGORIES.length; i++) {
