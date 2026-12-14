@@ -697,6 +697,63 @@
     });
   }
 
+  /* Bewegung beim Oeffnen eines Reiters: Zahlen zaehlen hoch, Ring und Balken fuellen sich */
+  function reducedMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+
+  function motionIn(root) {
+    if (reducedMotion()) return;
+    var rings = root.querySelectorAll('.r-fg');
+    Array.prototype.forEach.call(rings, function (c) {
+      var fin = c.getAttribute('stroke-dashoffset'), full = c.getAttribute('stroke-dasharray');
+      if (fin == null || full == null) return;
+      c.style.transition = 'none';
+      c.setAttribute('stroke-dashoffset', full);
+      c.getBoundingClientRect();
+      c.style.transition = '';
+      requestAnimationFrame(function () { c.setAttribute('stroke-dashoffset', fin); });
+    });
+    var bars = root.querySelectorAll('.bar i');
+    Array.prototype.forEach.call(bars, function (b) {
+      var w = b.style.width;
+      if (!w) return;
+      b.style.transition = 'none';
+      b.style.width = '0%';
+      b.getBoundingClientRect();
+      b.style.transition = '';
+      requestAnimationFrame(function () { b.style.width = w; });
+    });
+    var items = [];
+    Array.prototype.forEach.call(root.querySelectorAll('.ring-num b, .stat-v, .pts, .pod-pts'), function (el) {
+      if (el.children.length) return;
+      var txt = el.textContent;
+      var m = /^(\d+)(?:,(\d+))?(\s*g)?$/.exec(txt.trim());
+      if (!m) return;
+      var dec = m[2] ? m[2].length : 0;
+      var val = parseFloat(m[1] + (m[2] ? '.' + m[2] : ''));
+      if (!isFinite(val) || val <= 0) return;
+      items.push({ el: el, txt: txt, val: val, dec: dec, suf: m[3] || '' });
+    });
+    if (!items.length) return;
+    var t0 = performance.now(), dur = 700;
+    function step(now) {
+      var p = Math.min(1, (now - t0) / dur);
+      var e = 1 - Math.pow(1 - p, 3);
+      var live = false;
+      items.forEach(function (it) {
+        if (!it.el.isConnected) return;
+        live = true;
+        if (p >= 1) { it.el.textContent = it.txt; return; }
+        var v = it.val * e;
+        it.el.textContent = (it.dec ? v.toFixed(it.dec).replace('.', ',') : String(Math.round(v))) + it.suf;
+      });
+      if (p < 1 && live) requestAnimationFrame(step);
+    }
+    items.forEach(function (it) { it.el.textContent = it.dec ? (0).toFixed(it.dec).replace('.', ',') + it.suf : '0' + it.suf; });
+    requestAnimationFrame(step);
+  }
+
   function render(soft) {
     var view = $('view');
     refreshInstall();
@@ -730,6 +787,7 @@
     view.innerHTML = html;
     view.scrollTop = soft ? scroll : 0;
     hydratePhotos(view);
+    if (!soft) motionIn(view);
     if (state.tab === 'feed' && state.feedMode === 'gallery') {
       var onChip = view.querySelector('.gal-days .chip.on');
       if (onChip && onChip.scrollIntoView) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });

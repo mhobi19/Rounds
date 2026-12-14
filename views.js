@@ -16,6 +16,18 @@
     return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
   }
 
+
+  var ILL_KEYS = { bier: 1, radler: 1, wein: 1, sekt: 1, spirituose: 1, cocktail: 1, foto: 1 };
+  function ill(name, cls) {
+    return '<svg class="ill' + (cls ? ' ' + cls : '') + '" viewBox="0 0 48 48" aria-hidden="true"><use href="#d-' + name + '"></use></svg>';
+  }
+  function emptyArt(keys) {
+    return '<div class="empty-art' + (keys.length === 1 ? ' one' : '') + '" aria-hidden="true">' + keys.map(function (k, i) { return ill(k, 'e' + i); }).join('') + '</div>';
+  }
+  function emptyBlock(keys, title, sub) {
+    return '<div class="empty">' + emptyArt(keys) + '<p class="empty-t">' + esc(title) + '</p>' + (sub ? '<p class="muted">' + esc(sub) + '</p>' : '') + '</div>';
+  }
+
   function seg(action, dataKey, options, current) {
     return '<div class="seg" role="group">' + options.map(function (o) {
       return '<button type="button" class="' + (o.value === current ? 'on' : '') + '" data-action="' + action + '" data-' + dataKey + '="' + esc(o.value) + '">' + esc(o.label) + '</button>';
@@ -33,7 +45,7 @@
     var signup = mode === 'signup';
     return '' +
       '<div class="auth-card lg">' +
-        '<div class="lg-orbit" aria-hidden="true"><span class="lg-ring"></span><span class="lg-spin"><span class="lg-dot"></span></span></div>' +
+        '<div class="lg-hero" aria-hidden="true"><span class="lg-glass g1">' + ill('wein') + '</span><span class="lg-glass g2">' + ill('bier') + '</span><span class="lg-glass g3">' + ill('cocktail') + '</span></div>' +
         '<h1>Runde</h1>' +
         '<p class="muted center">Getränke tracken, Rangliste, Karte. Mit deinen Freunden.</p>' +
         '<div class="lg-feats"><span class="lg-feat">' + icon('trophy') + 'Rangliste</span><span class="lg-feat">' + icon('camera') + 'Fotobeweis</span><span class="lg-feat">' + icon('map') + 'Karte</span></div>' +
@@ -54,6 +66,7 @@
   function noGroupView() {
     return '' +
       '<div class="stack">' +
+        emptyArt(['bier', 'cocktail', 'wein']) +
         '<div class="card">' +
           '<h2>Mit Code beitreten</h2>' +
           '<p class="muted">Ein Freund schickt dir den 6-stelligen Code aus seiner Gruppe.</p>' +
@@ -135,9 +148,9 @@
     var rows = Logic.rankRows(state.board || []);
     var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + tonightCard(state);
     if (!rows.length) {
-      html += '<div class="empty">Noch niemand in der Gruppe.</div>';
+      html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
-      html += '<div class="empty">Noch keine Getränke in diesem Zeitraum.<br><span class="muted">Tippe unten auf das Plus.</span></div>';
+      html += emptyBlock(['wein', 'bier', 'cocktail'], 'Noch keine Getränke in diesem Zeitraum.', 'Tippe unten auf das Plus.');
     }
     var mine = Logic.myRank(rows, state.uid);
     if (mine && mine.points > 0) html += '<p class="rankline">Du bist auf Platz <b>' + mine.rank + '</b> von ' + mine.total + '</p>';
@@ -371,7 +384,7 @@
     if (!state.galDrinks) return '<div class="stack">' + head + '<div class="empty">Lade Galerie…</div></div>';
     var members = (state.members || []).length || 1;
     var days = Logic.galleryDays(state.galDrinks, members);
-    if (!days.length) return '<div class="stack">' + head + '<div class="empty">Noch keine Fotos.<br><span class="muted">Jedes Getränk mit Foto landet hier.</span></div></div>';
+    if (!days.length) return '<div class="stack">' + head + emptyBlock(['foto'], 'Noch keine Fotos.', 'Jedes Getränk mit Foto landet hier.') + '</div>';
     var today = Logic.partyDay(state.now || new Date());
     var sel = Logic.galleryPick(days, state.galDay);
     var items = Logic.galleryItems(state.galDrinks, sel, members);
@@ -401,7 +414,7 @@
     var gidNow = state.group ? state.group.id : null;
     var pend = (state.pending || []).filter(function (i) { return !i.failed && i.groupId === gidNow; });
     if (!list.length && !pend.length) {
-      return '<div class="stack">' + modeSeg + '<div class="empty">Noch keine Getränke.<br><span class="muted">Das erste geht aufs Haus: Plus antippen.</span></div></div>';
+      return '<div class="stack">' + modeSeg + emptyBlock(['bier', 'sekt', 'cocktail'], 'Noch keine Getränke.', 'Das erste geht aufs Haus: Plus antippen.') + '</div>';
     }
     var todayDay = Logic.partyDay(state.now || new Date());
     var lastDay = null;
@@ -613,7 +626,7 @@
   function logSheetView(ls, ctx) {
     var cat = currentCategory(ls);
     var catButtons = Logic.CATEGORIES.map(function (c) {
-      return '<button type="button" class="cat' + (!ls.custom && c.key === ls.category ? ' on' : '') + '" data-action="log-category" data-key="' + c.key + '"><span class="cat-disc">' + icon(c.key) + '</span><span class="cat-name">' + esc(c.label) + '</span></button>';
+      return '<button type="button" class="cat' + (!ls.custom && c.key === ls.category ? ' on' : '') + '" data-action="log-category" data-key="' + c.key + '"><span class="cat-disc">' + (ILL_KEYS[c.key] ? ill(c.key) : icon(c.key)) + '</span><span class="cat-name">' + esc(c.label) + '</span></button>';
     }).join('') + '<button type="button" class="cat' + (ls.custom ? ' on' : '') + '" data-action="log-custom"><span class="cat-disc">' + icon('edit') + '</span><span class="cat-name">Eigenes</span></button>';
 
     var recent = (ctx.recent || []).slice(0, Logic.RECENT_SHOWN);
@@ -663,6 +676,8 @@
 
   return {
     icon: icon,
+    ill: ill,
+    emptyBlock: emptyBlock,
     authView: authView,
     noGroupView: noGroupView,
     rankView: rankView,
