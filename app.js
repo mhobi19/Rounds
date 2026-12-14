@@ -722,14 +722,11 @@
     view.classList.remove('flush');
     if (soft && state.tab === 'group') return;
     var scroll = view.scrollTop;
-    var html = '';
-    if (state.tab === 'feed') html = Views.feedView(state);
-    else if (state.tab === 'group') html = Views.groupView(state);
-    else html = Views.rankView(state);
-    if (state.tab !== 'map') html = Views.pendingBar(state) + (state.tab === 'rank' ? Views.installBanner(state) : '') + html;
-    view.classList.toggle('anim', !soft);
-    if (!soft && slideDir) view.setAttribute('data-dir', slideDir); else view.removeAttribute('data-dir');
+    var html = tabHtml(state.tab);
+    view.classList.toggle('anim', !soft && !skipAnim);
+    if (!soft && !skipAnim && slideDir) view.setAttribute('data-dir', slideDir); else view.removeAttribute('data-dir');
     slideDir = null;
+    skipAnim = false;
     view.innerHTML = html;
     view.scrollTop = soft ? scroll : 0;
     hydratePhotos(view);
@@ -737,6 +734,14 @@
       var onChip = view.querySelector('.gal-days .chip.on');
       if (onChip && onChip.scrollIntoView) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
     }
+  }
+
+  function tabHtml(tab) {
+    var html;
+    if (tab === 'feed') html = Views.feedView(state);
+    else if (tab === 'group') html = Views.groupView(state);
+    else html = Views.rankView(state);
+    return Views.pendingBar(state) + (tab === 'rank' ? Views.installBanner(state) : '') + html;
   }
 
   function leaveMap() {
@@ -751,6 +756,168 @@
     slideDir = from === to || from < 0 || to < 0 ? null : (to > from ? 'next' : 'prev');
     state.tab = tab;
     render(false);
+  }
+
+
+  /* ---------- Wischen zwischen den Reitern ---------- */
+  var skipAnim = false;
+  var swipeBlockUntil = 0;
+
+  var MAP_GHOST = '<div class="swipe-ghost"><svg class="ic" aria-hidden="true"><use href="#i-map"></use></svg><b>Karte</b></div>';
+
+  function initSwipe() {
+    var view = $('view');
+    var g = null;
+    var busy = false;
+
+    function overlayOpen() {
+      return !$('sheet').hidden || !$('lightbox').hidden || !$('camera').hidden;
+    }
+
+    function eligible(t, x) {
+      if (busy || !state.session || !state.group || overlayOpen()) return false;
+      var app = $('screen-app');
+      if (!app || app.hidden) return false;
+      if (x < 24 || x > window.innerWidth - 24) return false;
+      if (!t || !t.closest) return false;
+      if (t.closest('input,textarea,select,.gal-days,[data-noswipe]')) return false;
+      var onTabs = !!t.closest('.tabs');
+      if (!onTabs && !t.closest('#view')) return false;
+      if (!onTabs && state.tab === 'map') return false;
+      return true;
+    }
+
+    function makePane(dir) {
+      var target = TAB_ORDER[TAB_ORDER.indexOf(state.tab) + dir];
+      if (!target) return null;
+      var r = view.getBoundingClientRect();
+      var el = document.createElement('div');
+      el.className = 'swipe-pane';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.top = r.top + 'px';
+      el.style.left = r.left + 'px';
+      el.style.width = r.width + 'px';
+      el.style.height = r.height + 'px';
+      el.innerHTML = target === 'map' ? MAP_GHOST : tabHtml(target);
+      Array.prototype.forEach.call(el.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+      view.parentNode.insertBefore(el, view.nextSibling);
+      if (target !== 'map') hydratePhotos(el);
+      return { el: el, target: target, dir: dir };
+    }
+
+    function dropPane() {
+      if (g && g.pane) {
+        if (g.pane.el.parentNode) g.pane.el.parentNode.removeChild(g.pane.el);
+        g.pane = null;
+      }
+    }
+
+    function rubber(dx, W) {
+      var limit = W * 0.2;
+      return (dx < 0 ? -1 : 1) * limit * (1 - Math.exp(-Math.abs(dx) / (W * 0.45)));
+    }
+
+    function place(dx) {
+      var W = view.clientWidth || window.innerWidth;
+      var dir = dx < 0 ? 1 : -1;
+      var has = TAB_ORDER[TAB_ORDER.indexOf(state.tab) + dir] !== undefined;
+      var off;
+      if (has) {
+        if (!g.pane || g.pane.dir !== dir) { dropPane(); g.pane = makePane(dir); }
+        off = dx;
+      } else {
+        dropPane();
+        off = rubber(dx, W);
+      }
+      view.style.willChange = 'transform';
+      view.style.transition = 'none';
+      view.style.transform = 'translate3d(' + off + 'px,0,0)';
+      view.style.opacity = String(1 - 0.35 * Math.min(1, Math.abs(off) / W));
+      if (g.pane) {
+        g.pane.el.style.transition = 'none';
+        g.pane.el.style.transform = 'translate3d(' + (off + (dir > 0 ? W : -W)) + 'px,0,0)';
+      }
+      g.off = off;
+      g.dir = dir;
+    }
+
+    function settle(commit, velocity) {
+      var W = view.clientWidth || window.innerWidth;
+      var pane = g.pane;
+      var dir = g.dir;
+      var toView = commit ? -dir * W : 0;
+      var remaining = Math.abs(toView - g.off);
+      var dur = Math.max(200, Math.min(380, remaining / Math.max(Math.abs(velocity), 0.5)));
+      var ease = commit ? 'cubic-bezier(.2,.85,.25,1)' : 'var(--spring)';
+      if (!commit) dur = 480;
+      var tr = 'transform ' + Math.round(dur) + 'ms ' + ease + ',opacity ' + Math.round(dur) + 'ms ease-out';
+      view.style.transition = tr;
+      view.style.transform = 'translate3d(' + toView + 'px,0,0)';
+      view.style.opacity = commit ? '0.6' : '1';
+      if (pane) {
+        pane.el.style.transition = 'transform ' + Math.round(dur) + 'ms ' + ease;
+        pane.el.style.transform = 'translate3d(' + (commit ? 0 : dir * W) + 'px,0,0)';
+      }
+      busy = true;
+      var target = pane ? pane.target : null;
+      g = null;
+      setTimeout(function () {
+        if (commit && target) {
+          skipAnim = true;
+          slideDir = null;
+          state.tab = target;
+          render(false);
+        }
+        view.style.transition = 'none';
+        view.style.transform = '';
+        view.style.opacity = '';
+        view.style.willChange = '';
+        if (pane && pane.el.parentNode) pane.el.parentNode.removeChild(pane.el);
+        busy = false;
+      }, Math.round(dur) + 40);
+    }
+
+    document.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { if (g && g.locked === 'h') settle(false, 0); g = null; return; }
+      var t = e.touches[0];
+      if (!eligible(e.target, t.clientX)) { g = null; return; }
+      g = { x0: t.clientX, y0: t.clientY, locked: null, pane: null, off: 0, dir: 1, samples: [{ x: t.clientX, t: Date.now() }] };
+    }, { passive: true });
+
+    document.addEventListener('touchmove', function (e) {
+      if (!g || g.locked === 'v') return;
+      if (e.touches.length !== 1) { if (g.locked === 'h') settle(false, 0); else g = null; return; }
+      var t = e.touches[0];
+      var dx = t.clientX - g.x0;
+      var dy = t.clientY - g.y0;
+      if (!g.locked) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        g.locked = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+        if (g.locked === 'v') return;
+      }
+      if (e.cancelable) e.preventDefault();
+      g.samples.push({ x: t.clientX, t: Date.now() });
+      if (g.samples.length > 6) g.samples.shift();
+      place(dx);
+    }, { passive: false });
+
+    function release(cancelled) {
+      if (!g) return;
+      if (g.locked !== 'h') { g = null; return; }
+      swipeBlockUntil = Date.now() + 400;
+      var W = view.clientWidth || window.innerWidth;
+      var b = g.samples[g.samples.length - 1];
+      var a = g.samples[0];
+      for (var i = 0; i < g.samples.length; i++) {
+        if (b.t - g.samples[i].t <= 120) { a = g.samples[i]; break; }
+      }
+      var v = b.t > a.t ? (b.x - a.x) / (b.t - a.t) : 0;
+      var commit = !cancelled && !!g.pane && (Math.abs(g.off) > W * 0.3 ||
+        (Math.abs(v) > 0.45 && (v < 0) === (g.off < 0) && Math.abs(g.off) > 16));
+      settle(commit, v);
+    }
+    document.addEventListener('touchend', function () { release(false); }, { passive: true });
+    document.addEventListener('touchcancel', function () { release(true); }, { passive: true });
   }
 
   /* ---------- Fotos (signierte Links) ---------- */
@@ -1520,6 +1687,7 @@
       if (e.target && e.target.id === 'rename-fold') state.renameOpen = e.target.open;
     }, true);
     document.addEventListener('click', function (e) {
+      if (Date.now() < swipeBlockUntil) { e.preventDefault(); return; }
       var t = e.target.closest ? e.target.closest('[data-action],[data-tab]') : null;
       if (!t) return;
       if (t.hasAttribute('data-tab')) { switchTab(t.getAttribute('data-tab')); return; }
@@ -1531,6 +1699,8 @@
         });
       }
     });
+
+    initSwipe();
 
     document.addEventListener('submit', function (e) {
       e.preventDefault();

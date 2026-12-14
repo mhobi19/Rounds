@@ -750,6 +750,12 @@ input[type=checkbox][aria-invalid=true]{outline:2px solid var(--bad-50);outline-
 .linkbtn{min-height:44px;display:inline-flex;align-items:center}
 .fold>summary{min-height:44px}
 
+/* Wischen zwischen den Reitern: Nachbarfenster schaut schon beim Ziehen herein */
+.swipe-pane{position:fixed;z-index:1;overflow:hidden;pointer-events:none;padding:14px 14px calc(var(--nav) + 24px + env(safe-area-inset-bottom));will-change:transform;backface-visibility:hidden}
+.swipe-pane:has(.swipe-ghost){padding:0}
+.swipe-ghost{height:100%;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--mut);font-size:17px;font-weight:600;background:var(--s1)}
+.swipe-ghost .ic{width:44px;height:44px;--sw:1.6;color:var(--vio)}
+
 @media (prefers-reduced-motion:reduce){
   .btn,.chip,.cat,.tabs button,.seg button,.linkbtn,.icon-btn,.gal-tile,.shot-btn,.cam-link,.fold>summary{transition:none}
   .btn:active,.chip:active,.cat:active,.tabs button:active,.seg button:active,.linkbtn:active,.icon-btn:active,.gal-tile:active,.shot-btn:active,.cam-link:active,.fold>summary:active{transform:none}
