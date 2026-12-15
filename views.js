@@ -137,7 +137,8 @@
       '<div class="card-title">Dein Abend</div>' +
       '<div class="tonight-body">' + ring(t.points, lp) + '<div class="tonight-side">' + alc + cnt + '</div></div>' +
       urgencyNotes(t, lp, lg) +
-      '<button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' +
+      '<div class="t-links"><button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' +
+      (t.count > 0 ? '<button type="button" class="linkbtn" data-action="open-abend">' + icon('share') + 'Abend-Karte</button>' : '') + '</div>' +
     '</div>';
   }
 
@@ -284,6 +285,21 @@
       '<header class="sheet-head"><h2>Als App installieren</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
       '<div class="sheet-body">' + installSteps(mode) + '</div>' +
       '<footer class="sheet-foot"><button class="btn primary wide" data-action="close-sheet">Verstanden</button></footer></div>';
+  }
+
+  /* ---------- Abend-Karte ---------- */
+  function abendView(ab) {
+    var body;
+    if (ab.loading) body = '<p class="lead abend-load">Karte wird erstellt…</p>';
+    else if (ab.error || !ab.url) body = '<div class="alert"><b>' + esc(ab.error || 'Die Karte konnte nicht erstellt werden.') + '</b></div>';
+    else body = '<img class="abend-img" src="' + ab.url + '" alt="Deine Abend-Karte">' +
+      '<p class="tiny muted">Die Karte zeigt nur dich: keine Namen anderer, keine Alkoholmenge.</p>';
+    var foot = '<footer class="sheet-foot row-btns">' +
+      '<button class="btn" data-action="close-sheet">Schließen</button>' +
+      (ab.url ? '<button class="btn primary" data-action="abend-share">' + (ab.canShare ? 'Teilen' : 'Speichern') + '</button>' : '') + '</footer>';
+    return '<div class="sheet-card" role="dialog" aria-label="Abend-Karte">' +
+      '<header class="sheet-head"><h2>Abend-Karte</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="sheet-body">' + body + '</div>' + foot + '</div>';
   }
 
   /* ---------- Heimweg-Check ---------- */
@@ -545,6 +561,7 @@
           '</form>' +
           '<details class="fold"><summary>Dieses Gerät</summary>' +
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
+            '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Automatisch erfassen</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
           '</details>' +
@@ -684,6 +701,7 @@
     statsView: statsView,
     badgesView: badgesView,
     heimwegView: heimwegView,
+    abendView: abendView,
     installBanner: installBanner,
     installSheet: installSheet,
     pendingBar: pendingBar,

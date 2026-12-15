@@ -53,7 +53,7 @@
   };
 
   function loadPrefs() {
-    var d = { camera: 'auto', geo: 'auto' };
+    var d = { camera: 'auto', geo: 'auto', sound: 'on' };
     try {
       if (!localStorage.getItem(PREF_KEY) && Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints })) d.camera = 'system';
     } catch (e) { logError('Standard-Kamera', e); }
@@ -63,6 +63,7 @@
         var o = JSON.parse(raw);
         if (o.camera === 'system') d.camera = 'system';
         if (o.geo === 'off') d.geo = 'off';
+        if (o.sound === 'off') d.sound = 'off';
       }
     } catch (e) { logError('Geräte-Einstellungen lesen', e); }
     return d;
@@ -1123,6 +1124,8 @@
   function closeSheet() {
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
     state.log = null;
+    if (state.abend && state.abend.url) URL.revokeObjectURL(state.abend.url);
+    state.abend = null;
     var s = $('sheet');
     s.hidden = true;
     s.innerHTML = '';
@@ -1320,10 +1323,300 @@
     updateSaveBtn();
   }
 
+
+  /* ---------- Effekte: Bläschen und Klirren ---------- */
+  var fxCtx = null;
+  function soundOn() { return !state.prefs || state.prefs.sound !== 'off'; }
+
+  function fxPrime() {
+    if (!soundOn()) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!fxCtx) fxCtx = new AC();
+      if (fxCtx.state === 'suspended') fxCtx.resume();
+    } catch (e) { logError('Ton vorbereiten', e); }
+  }
+
+  function fxClink() {
+    if (!soundOn() || !fxCtx) return;
+    try {
+      var c = fxCtx;
+      var t0 = c.currentTime + 0.01;
+      var master = c.createGain();
+      master.gain.value = 0.15;
+      master.connect(c.destination);
+      [[2093, 0, 1], [2794, 0.08, 0.8]].forEach(function (p) {
+        [[1, 1, 0.5], [2.76, 0.32, 0.22]].forEach(function (h) {
+          var o = c.createOscillator(), g = c.createGain();
+          var st = t0 + p[1];
+          o.type = 'sine';
+          o.frequency.value = p[0] * h[0];
+          g.gain.setValueAtTime(0.0001, st);
+          g.gain.exponentialRampToValueAtTime(p[2] * h[1], st + 0.004);
+          g.gain.exponentialRampToValueAtTime(0.0001, st + h[2] + 0.1);
+          o.connect(g);
+          g.connect(master);
+          o.start(st);
+          o.stop(st + h[2] + 0.15);
+        });
+      });
+    } catch (e) { logError('Klirr-Ton', e); }
+  }
+
+  function fxBubbles() {
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var plus = document.querySelector('.tabs .plus');
+      if (!plus) return;
+      var r = plus.getBoundingClientRect();
+      var box = document.createElement('div');
+      box.className = 'fx';
+      box.setAttribute('aria-hidden', 'true');
+      var ox = r.left + r.width / 2, oy = r.top + r.height * 0.3;
+      for (var i = 0; i < 16; i++) {
+        var b = document.createElement('i');
+        var sz = 7 + Math.random() * 13;
+        b.className = 'bub' + (i % 5 === 0 ? ' c' : '');
+        b.style.cssText = 'left:' + (ox - sz / 2 + (Math.random() - 0.5) * 22).toFixed(1) + 'px;top:' + (oy - sz / 2).toFixed(1) + 'px;width:' + sz.toFixed(1) + 'px;height:' + sz.toFixed(1) + 'px;' +
+          '--dx:' + ((Math.random() - 0.5) * 120).toFixed(0) + 'px;--dy:' + (-(150 + Math.random() * 200)).toFixed(0) + 'px;' +
+          '--t:' + (1100 + Math.random() * 700).toFixed(0) + 'ms;--dl:' + (Math.random() * 260).toFixed(0) + 'ms';
+        box.appendChild(b);
+      }
+      document.body.appendChild(box);
+      plus.classList.remove('clink');
+      void plus.offsetWidth;
+      plus.classList.add('clink');
+      setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); plus.classList.remove('clink'); }, 2300);
+    } catch (e) { logError('Bläschen', e); }
+  }
+
+  function fxCelebrate() {
+    fxBubbles();
+    fxClink();
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { logError('Vibration', e); }
+  }
+
+  /* ---------- Abend-Karte ---------- */
+  function symbolSvg(id) {
+    var sym = document.getElementById(id);
+    if (!sym) throw new Error('Symbol fehlt: ' + id);
+    var defs = '';
+    if (id === 'd-logo') {
+      var a = document.getElementById('lgbg'), b = document.getElementById('lgbr');
+      if (a && b) defs = '<defs>' + a.outerHTML + b.outerHTML + '</defs>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + sym.getAttribute('viewBox') + '" width="512" height="512" stroke="none">' + defs + sym.innerHTML + '</svg>';
+  }
+
+  function svgImage(markup) {
+    return new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onload = function () { resolve(im); };
+      im.onerror = function () { reject(new Error('SVG-Bild konnte nicht geladen werden')); };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+    });
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fitText(ctx, text, maxW) {
+    var t = String(text);
+    if (ctx.measureText(t).width <= maxW) return t;
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  }
+
+  async function abendData() {
+    var gid = state.group.id;
+    var day = Logic.partyDay(new Date());
+    var info = { day: day, group: state.group.name, points: state.today ? state.today.points : 0, count: state.today ? state.today.count : 0, rank: null, total: 0, fav: null };
+    var mine = null;
+    if (!state.offline && sb) {
+      var rs = await Promise.all([
+        sb.from('drinks').select('category,name,points,party_day,user_id').eq('group_id', gid).eq('user_id', state.uid).eq('party_day', day),
+        sb.rpc('leaderboard', { p_group: gid, p_from: day })
+      ]);
+      if (rs[0].error) throw rs[0].error;
+      mine = rs[0].data || [];
+      if (rs[1].error) logError('Abend-Karte: Platz', rs[1].error);
+      else {
+        var mr = Logic.myRank(Logic.rankRows(rs[1].data || []), state.uid);
+        if (mr) { info.rank = mr.rank; info.total = mr.total; }
+      }
+    } else {
+      mine = (state.drinks || []).filter(function (d) { return d.user_id === state.uid && d.party_day === day; });
+    }
+    var u = Logic.usageToday(mine, state.uid, day);
+    info.points = u.points;
+    info.count = u.count;
+    info.fav = Logic.favoriteDrink(mine);
+    return info;
+  }
+
+  async function drawAbendCard(info) {
+    var W = 1080, H = 1350;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    if (!ctx) throw new Error('Canvas nicht verfügbar');
+    var FONT = '-apple-system, "SF Pro Display", system-ui, "Segoe UI", sans-serif';
+    var imgs = await Promise.all([
+      svgImage(symbolSvg('d-logo')),
+      info.fav && document.getElementById('d-' + info.fav.category) ? svgImage(symbolSvg('d-' + info.fav.category)) : Promise.resolve(null)
+    ]);
+    var bg = ctx.createLinearGradient(160, 0, 920, H);
+    bg.addColorStop(0, '#e0832e'); bg.addColorStop(0.48, '#b8244f'); bg.addColorStop(1, '#4a0f2c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    var spot = ctx.createRadialGradient(880, 170, 0, 880, 170, 620);
+    spot.addColorStop(0, 'rgba(255,222,170,.42)'); spot.addColorStop(1, 'rgba(255,222,170,0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, W, H);
+    [[64, 800, 14], [1016, 470, 26], [992, 1292, 14], [112, 1286, 26], [972, 300, 12]].forEach(function (b) {
+      ctx.beginPath(); ctx.arc(b[0], b[1], b[2], 0, Math.PI * 2);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(111,147,255,.9)'; ctx.stroke();
+      ctx.fillStyle = 'rgba(111,147,255,.16)'; ctx.fill();
+    });
+    ctx.drawImage(imgs[0], 80, 80, 104, 104);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'left';
+    ctx.font = '800 54px ' + FONT;
+    ctx.fillText('Rounds', 206, 150);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.font = '600 38px ' + FONT;
+    var dp = info.day.split('-');
+    var months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+    ctx.fillText(Number(dp[2]) + '. ' + months[Number(dp[1]) - 1], 1000, 146);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.82)';
+    ctx.font = '700 36px ' + FONT;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '8px';
+    ctx.fillText('MEIN ABEND', W / 2 + 4, 400);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(40,5,20,.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.font = '800 330px ' + FONT;
+    ctx.fillText(Logic.fmt(info.points), W / 2, 700);
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.font = '600 56px ' + FONT;
+    ctx.fillText('Punkte', W / 2, 785);
+
+    var px = 80, py = 860, pw = 920, ph = 330;
+    roundRect(ctx, px, py, pw, ph, 44);
+    ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.stroke();
+    var cw = pw / 3;
+    function label(txt, cx) {
+      ctx.fillStyle = 'rgba(255,255,255,.78)';
+      ctx.font = '700 28px ' + FONT;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+      ctx.fillText(txt, cx + 2, py + 74);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    }
+    label('PLATZ', px + cw / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 130px ' + FONT;
+    ctx.fillText(info.rank != null ? String(info.rank) : '–', px + cw / 2, py + 210);
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    ctx.font = '600 34px ' + FONT;
+    ctx.fillText(info.rank != null && info.total > 1 ? 'von ' + info.total : ' ', px + cw / 2, py + 262);
+
+    label('GETRÄNKE', px + cw * 1.5);
+    ctx.fillStyle = '#fff';
+    ctx.font = '800 130px ' + FONT;
+    ctx.fillText(String(info.count), px + cw * 1.5, py + 210);
+    ctx.fillStyle = 'rgba(255,255,255,.8)';
+    ctx.font = '600 34px ' + FONT;
+    ctx.fillText('heute', px + cw * 1.5, py + 262);
+
+    label('LIEBLING', px + cw * 2.5);
+    if (imgs[1]) {
+      ctx.drawImage(imgs[1], px + cw * 2.5 - 70, py + 100, 140, 140);
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 34px ' + FONT;
+      ctx.fillText(fitText(ctx, info.fav.name || Logic.categoryByKey(info.fav.category).label, cw - 30), px + cw * 2.5, py + 284);
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.font = '800 130px ' + FONT;
+      ctx.fillText('–', px + cw * 2.5, py + 210);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 46px ' + FONT;
+    ctx.fillText(fitText(ctx, 'mit ' + info.group, 900), W / 2, 1262);
+    ctx.fillStyle = 'rgba(255,255,255,.6)';
+    ctx.font = '500 30px ' + FONT;
+    ctx.fillText(location.host + location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, ''), W / 2, 1313);
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Bild konnte nicht erzeugt werden')); }, 'image/png');
+    });
+  }
+
+  async function openAbend() {
+    if (!state.group) return;
+    state.log = null;
+    if (state.abend && state.abend.url) URL.revokeObjectURL(state.abend.url);
+    var ab = { loading: true, url: null, file: null, canShare: false, error: null };
+    state.abend = ab;
+    var s = $('sheet');
+    s.innerHTML = Views.abendView(ab);
+    showSheet(s);
+    document.body.style.overflow = 'hidden';
+    try {
+      var info = await abendData();
+      var blob = await drawAbendCard(info);
+      if (state.abend !== ab) return;
+      ab.url = URL.createObjectURL(blob);
+      ab.file = typeof File === 'function' ? new File([blob], 'rounds-abend.png', { type: 'image/png' }) : null;
+      ab.blob = blob;
+      ab.canShare = !!(ab.file && navigator.canShare && navigator.canShare({ files: [ab.file] }));
+    } catch (e) {
+      logError('Abend-Karte', e);
+      ab.error = 'Die Karte konnte nicht erstellt werden.';
+    }
+    ab.loading = false;
+    if (state.abend === ab) s.innerHTML = Views.abendView(ab);
+  }
+
+  async function shareAbend() {
+    var ab = state.abend;
+    if (!ab || !ab.blob) return;
+    if (ab.canShare) {
+      try {
+        await navigator.share({ files: [ab.file], title: 'Rounds' });
+      } catch (e) {
+        if (e && e.name !== 'AbortError') { logError('Abend-Karte teilen', e); toast('Teilen nicht möglich.', 'bad'); }
+      }
+      return;
+    }
+    var a = document.createElement('a');
+    var u = URL.createObjectURL(ab.blob);
+    a.href = u;
+    a.download = 'rounds-abend.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+    toast('Karte gespeichert.', 'good');
+  }
+
   /* ---------- Speichern ---------- */
   async function saveDrink() {
     var ls = state.log;
     if (!ls || ls.saving) return;
+    fxPrime();
     var cat = Logic.categoryByKey(ls.category);
     var err = Logic.validateDrink({ name: ls.name, category: ls.category, abv: ls.abv, volumeMl: ls.sizeMl });
     if (err) { setMsg('log-msg', err); return; }
@@ -1360,6 +1653,7 @@
       } else {
         toast('+' + Logic.fmt(res.points) + ' Punkte', 'good');
       }
+      if (!(res.capped && Number(res.points) <= 0)) fxCelebrate();
       await refreshGroupData(false);
       maybeHeimweg();
     } catch (e) {
@@ -1371,6 +1665,7 @@
           await refreshPending();
           render(false);
           toast('Kein Netz. Das Getränk ist auf deinem Gerät gespeichert und wird gesendet, sobald du online bist.', 'good', 6000);
+          fxCelebrate();
           maybeHeimweg();
           return;
         } catch (qe) {
@@ -1489,6 +1784,8 @@
     'reload-stats': function () { state.statsError = null; state.statsDrinks = null; render(true); loadStats(); },
     'flush-queue': function () { flushQueue(true); },
     'open-heimweg': function () { openHeimweg(); },
+    'open-abend': function () { return openAbend(); },
+    'abend-share': function () { return shareAbend(); },
     'open-install': async function () {
       if (deferredInstall) {
         var ev = deferredInstall;

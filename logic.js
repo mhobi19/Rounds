@@ -342,6 +342,28 @@
   }
 
   /* Eigener Platz aus bereits sortierten Zeilen (rankRows). */
+  function favoriteDrink(drinks) {
+    var cats = {};
+    (drinks || []).forEach(function (d) {
+      var c = d && d.category;
+      if (!c) return;
+      var o = cats[c] || (cats[c] = { key: c, n: 0, pts: 0, names: {} });
+      o.n++;
+      o.pts += Number(d.points) || 0;
+      var nm = String(d.name || '').trim();
+      if (nm) o.names[nm] = (o.names[nm] || 0) + 1;
+    });
+    var best = null;
+    Object.keys(cats).sort().forEach(function (k) {
+      var o = cats[k];
+      if (!best || o.n > best.n || (o.n === best.n && o.pts > best.pts)) best = o;
+    });
+    if (!best) return null;
+    var name = '', top = 0;
+    Object.keys(best.names).sort().forEach(function (n) { if (best.names[n] > top) { top = best.names[n]; name = n; } });
+    return { category: best.key, name: name, count: best.n };
+  }
+
   function myRank(rows, uid) {
     for (var i = 0; i < (rows || []).length; i++) {
       if (rows[i].user_id === uid) return { rank: rows[i].rank, total: rows.length, points: rows[i].points };
@@ -601,6 +623,7 @@
     galleryItems: galleryItems,
     validGroupName: validGroupName,
     myRank: myRank,
+    favoriteDrink: favoriteDrink,
     rememberDrink: rememberDrink,
     sanitizeRecent: sanitizeRecent,
     logFromRecent: logFromRecent,

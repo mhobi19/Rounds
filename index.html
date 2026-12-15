@@ -985,6 +985,21 @@ html,body{
 .lg-glass.g2{background:none;border:0;width:84px;height:84px;border-radius:0}
 .lg-glass.g2 .ill{width:84px;height:84px;filter:drop-shadow(0 10px 16px rgba(0,0,0,.45))}
 /*D6END*/
+/*D7START*/
+:root{--vio:#6f93ff;--vio-10:rgba(111,147,255,.12);--vio-35:rgba(111,147,255,.38);--vio-55:rgba(111,147,255,.6)}
+em{border-color:var(--vio-35)}
+.photo-btn{background:linear-gradient(160deg,rgba(111,147,255,.17),rgba(111,147,255,.04));box-shadow:0 0 0 6px rgba(111,147,255,.06)}
+.t-links{display:flex;flex-wrap:wrap;gap:4px 22px}
+.abend-img{display:block;width:100%;height:auto;border-radius:20px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.abend-load{text-align:center;padding:60px 0}
+.fx{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
+.bub{position:absolute;border-radius:50%;border:1.5px solid rgba(255,246,224,.9);background:radial-gradient(circle at 30% 28%,rgba(255,255,255,.75),rgba(255,217,138,.34) 62%,rgba(255,217,138,.1));opacity:0;animation:bubup var(--t) cubic-bezier(.2,.7,.3,1) var(--dl) forwards}
+.bub.c{border-color:rgba(111,147,255,.95);background:radial-gradient(circle at 30% 28%,rgba(255,255,255,.7),rgba(111,147,255,.4) 62%,rgba(111,147,255,.12))}
+@keyframes bubup{0%{opacity:0;transform:translate(0,0) scale(.4)}12%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1.05)}}
+.tabs .plus.clink{animation:clink .55s cubic-bezier(.3,1.5,.5,1)}
+@keyframes clink{30%{rotate:-12deg;scale:1.12}62%{rotate:8deg;scale:1.06}}
+@media (prefers-reduced-motion:reduce){.fx{display:none}.tabs .plus.clink{animation:none}}
+/*D7END*/
 
 
 </style>
