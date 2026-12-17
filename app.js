@@ -737,7 +737,7 @@
       items.push({ el: el, txt: txt, val: val, dec: dec, suf: m[3] || '' });
     });
     if (!items.length) return;
-    var t0 = performance.now(), dur = 700;
+    var t0 = performance.now(), dur = 480;
     function step(now) {
       var p = Math.min(1, (now - t0) / dur);
       var e = 1 - Math.pow(1 - p, 3);

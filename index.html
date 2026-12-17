@@ -1000,6 +1000,15 @@ em{border-color:var(--vio-35)}
 @keyframes clink{30%{rotate:-12deg;scale:1.12}62%{rotate:8deg;scale:1.06}}
 @media (prefers-reduced-motion:reduce){.fx{display:none}.tabs .plus.clink{animation:none}}
 /*D7END*/
+/* Bewegungsfeinschliff: schnellere Übergänge, kein Podium aus dem Nichts */
+#view.anim .pod-step{animation-duration:.3s}
+@keyframes podgrow{from{transform:scaleY(.9);opacity:.72}to{transform:scaleY(1);opacity:1}}
+.sheet.enter .sheet-card{animation-duration:.28s;animation-timing-function:var(--out)}
+.ring .r-fg,.bar i{transition-duration:.42s}
+@media (prefers-reduced-motion:reduce){
+  #view.anim .pod-step,.sheet.enter .sheet-card{animation:none}
+  .ring .r-fg,.bar i{transition:none}
+}
 
 
 </style>
