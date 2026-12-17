@@ -1000,6 +1000,15 @@ em{border-color:var(--vio-35)}
 @keyframes clink{30%{rotate:-12deg;scale:1.12}62%{rotate:8deg;scale:1.06}}
 @media (prefers-reduced-motion:reduce){.fx{display:none}.tabs .plus.clink{animation:none}}
 /*D7END*/
+/* Reiterfokus: eine gemeinsame Anzeige gleitet zwischen den aktiven Reitern */
+.tabs .tab-indicator{position:absolute;z-index:1;left:0;top:0;width:20%;height:4px;display:flex;justify-content:center;pointer-events:none;transform:translateX(var(--tab-shift,0%));transition:transform .32s var(--out)}
+.tabs .tab-indicator::after{content:"";width:26px;height:3px;border-radius:0 0 4px 4px;background:var(--gold)}
+.tabs button.on::before{display:none}
+.seg{position:relative;isolation:isolate}
+.seg button{position:relative;z-index:1}
+.seg button.on{background:transparent;box-shadow:none}
+.seg-indicator{position:absolute;z-index:0;left:0;top:4px;bottom:4px;width:0;border-radius:7px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none;transition:transform .28s var(--out),width .28s var(--out)}
+@media (prefers-reduced-motion:reduce){.tabs .tab-indicator,.seg-indicator{transition:none}}
 /* Bewegungsfeinschliff: schnellere Übergänge, kein Podium aus dem Nichts */
 #view.anim .pod-step{animation-duration:.3s}
 @keyframes podgrow{from{transform:scaleY(.9);opacity:.72}to{transform:scaleY(1);opacity:1}}
@@ -1098,6 +1107,7 @@ em{border-color:var(--vio-35)}
     <button class="plus" data-action="open-log" aria-label="Getränk loggen"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg></button>
     <button data-tab="map"><svg class="ic" aria-hidden="true"><use href="#i-map"></use></svg>Karte</button>
     <button data-tab="group"><svg class="ic" aria-hidden="true"><use href="#i-users"></use></svg>Gruppe</button>
+    <span class="tab-indicator" aria-hidden="true"></span>
   </nav>
 </section>
 

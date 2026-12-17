@@ -29,7 +29,7 @@
   }
 
   function seg(action, dataKey, options, current) {
-    return '<div class="seg" role="group">' + options.map(function (o) {
+    return '<div class="seg" role="group"><span class="seg-indicator" aria-hidden="true"></span>' + options.map(function (o) {
       return '<button type="button" class="' + (o.value === current ? 'on' : '') + '" data-action="' + action + '" data-' + dataKey + '="' + esc(o.value) + '">' + esc(o.label) + '</button>';
     }).join('') + '</div>';
   }

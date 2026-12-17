@@ -26,6 +26,7 @@
   var flushing = false;
   var PREF_KEY = 'runde_device';
   var photoCache = {};
+  var motionSnapshots = Object.create(null);
   var lastGeo = null;
 
   var KEEP_KEY = 'runde_keep';
@@ -691,11 +692,95 @@
   }
 
   /* ---------- Anzeige ---------- */
+  function captureSegPositions(root) {
+    var positions = Object.create(null);
+    if (!root) return positions;
+    Array.prototype.forEach.call(root.querySelectorAll('.seg'), function (seg) {
+      var buttons = seg.querySelectorAll('button[data-action]');
+      var active = seg.querySelector('button.on[data-action]');
+      if (!buttons.length || !active) return;
+      var action = buttons[0].getAttribute('data-action');
+      positions[action] = {
+        index: Array.prototype.indexOf.call(buttons, active),
+        x: active.offsetLeft,
+        width: active.offsetWidth
+      };
+    });
+    return positions;
+  }
+
+  function slideSegIndicators(root, previous) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.seg'), function (seg) {
+      var buttons = seg.querySelectorAll('button[data-action]');
+      var active = seg.querySelector('button.on[data-action]');
+      var indicator = seg.querySelector('.seg-indicator');
+      if (!buttons.length || !active || !indicator) return;
+      var action = buttons[0].getAttribute('data-action');
+      var targetX = active.offsetLeft;
+      var targetWidth = active.offsetWidth;
+      var old = previous && previous[action];
+      var oldButton = old && buttons[old.index];
+      var shouldSlide = old && oldButton && !reducedMotion() && (old.x !== targetX || old.width !== targetWidth);
+      indicator.style.transition = 'none';
+      indicator.style.width = (shouldSlide ? old.width : targetWidth) + 'px';
+      indicator.style.transform = 'translateX(' + (shouldSlide ? old.x : targetX) + 'px)';
+      indicator.getBoundingClientRect();
+      if (shouldSlide) requestAnimationFrame(function () {
+        indicator.style.transition = '';
+        indicator.style.width = targetWidth + 'px';
+        indicator.style.transform = 'translateX(' + targetX + 'px)';
+      });
+      else requestAnimationFrame(function () { indicator.style.transition = ''; });
+    });
+  }
+
+  function initIndicatorPreview() {
+    var finePointer = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)');
+    if (!finePointer || !finePointer.matches) return;
+    function tabShift(tab) {
+      var shifts = { rank: '0%', feed: '100%', map: '300%', group: '400%' };
+      return shifts[tab] || '0%';
+    }
+    function positionSeg(seg, button) {
+      var indicator = seg && seg.querySelector('.seg-indicator');
+      if (!indicator || !button) return;
+      indicator.style.width = button.offsetWidth + 'px';
+      indicator.style.transform = 'translateX(' + button.offsetLeft + 'px)';
+    }
+    document.addEventListener('pointerover', function (e) {
+      var button = e.target.closest && e.target.closest('.tabs [data-tab],.seg button[data-action]');
+      if (!button) return;
+      var nav = button.closest('.tabs');
+      if (nav) nav.style.setProperty('--tab-shift', tabShift(button.getAttribute('data-tab')));
+      else positionSeg(button.closest('.seg'), button);
+    });
+    document.addEventListener('pointerout', function (e) {
+      var button = e.target.closest && e.target.closest('.tabs [data-tab],.seg button[data-action]');
+      if (!button) return;
+      var nav = button.closest('.tabs');
+      var seg = button.closest('.seg');
+      var related = e.relatedTarget;
+      if (nav) {
+        var nextTab = related && related.closest && related.closest('.tabs [data-tab]');
+        if (nextTab && nextTab.closest('.tabs') === nav) return;
+        nav.style.setProperty('--tab-shift', tabShift(state.tab));
+      } else if (seg) {
+        var nextSegButton = related && related.closest && related.closest('.seg button[data-action]');
+        if (nextSegButton && nextSegButton.closest('.seg') === seg) return;
+        positionSeg(seg, seg.querySelector('button.on[data-action]'));
+      }
+    });
+  }
+
   function updateNav() {
     document.body.setAttribute('data-scene', state.group ? state.tab : 'group');
     Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-tab]'), function (b) {
       b.classList.toggle('on', b.getAttribute('data-tab') === state.tab);
     });
+    var nav = document.querySelector('.tabs');
+    var shifts = { rank: '0%', feed: '100%', map: '300%', group: '400%' };
+    if (nav) nav.style.setProperty('--tab-shift', shifts[state.tab] || '0%');
   }
 
   /* Bewegung beim Oeffnen eines Reiters: Zahlen zaehlen hoch, Ring und Balken fuellen sich */
@@ -704,6 +789,16 @@
   }
 
   function motionIn(root) {
+    var scope = (state.group ? state.group.id : 'none') + ':' + (state.tab === 'rank' ? state.rankMode + ':' + state.period : (state.tab === 'feed' ? state.feedMode : state.tab));
+    var values = [];
+    Array.prototype.forEach.call(root.querySelectorAll('.r-fg'), function (el) {
+      values.push('r:' + el.getAttribute('stroke-dasharray') + ':' + el.getAttribute('stroke-dashoffset'));
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('.bar i'), function (el) { values.push('b:' + el.style.width); });
+    Array.prototype.forEach.call(root.querySelectorAll('.ring-num b,.stat-v,.pts,.pod-pts'), function (el) { values.push('n:' + el.textContent.trim()); });
+    var signature = values.join('|');
+    if (motionSnapshots[scope] === signature) return;
+    motionSnapshots[scope] = signature;
     if (reducedMotion()) return;
     var rings = root.querySelectorAll('.r-fg');
     Array.prototype.forEach.call(rings, function (c) {
@@ -780,12 +875,14 @@
     view.classList.remove('flush');
     if (soft && state.tab === 'group') return;
     var scroll = view.scrollTop;
+    var previousSegments = soft ? null : captureSegPositions(view);
     var html = tabHtml(state.tab);
     view.classList.toggle('anim', !soft && !skipAnim);
     if (!soft && !skipAnim && slideDir) view.setAttribute('data-dir', slideDir); else view.removeAttribute('data-dir');
     slideDir = null;
     skipAnim = false;
     view.innerHTML = html;
+    slideSegIndicators(view, previousSegments);
     view.scrollTop = soft ? scroll : 0;
     hydratePhotos(view);
     if (!soft) motionIn(view);
@@ -2056,6 +2153,7 @@
     });
 
     initSwipe();
+    initIndicatorPreview();
 
     document.addEventListener('submit', function (e) {
       e.preventDefault();
