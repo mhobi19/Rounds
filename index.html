@@ -1019,6 +1019,12 @@ em{border-color:var(--vio-35)}
   .ring .r-fg,.bar i{transition:none}
 }
 
+/* Kartenansicht gleitet beim Tippen in derselben Richtung wie die übrigen Reiter ein */
+#view.map-enter[data-dir=next] #map{--map-enter-x:18px;animation:maparrive .28s var(--out) both}
+#view.map-enter[data-dir=prev] #map{--map-enter-x:-18px;animation:maparrive .28s var(--out) both}
+@keyframes maparrive{from{opacity:0;transform:translateX(var(--map-enter-x)) scale(.99)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#view.map-enter #map{animation:none}}
+
 /* Handy-Eingaben und Scrollen */
 input:not([type=checkbox]),select,textarea{font-size:16px}
 .sheet-body{overscroll-behavior:contain}

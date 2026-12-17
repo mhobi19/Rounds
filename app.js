@@ -866,11 +866,19 @@
         updateMarkers();
         return;
       }
+      var animateMap = !soft && !skipAnim && !!slideDir;
+      var mapDirection = slideDir;
+      slideDir = null;
+      skipAnim = false;
+      view.classList.remove('anim');
+      view.classList.toggle('map-enter', animateMap);
+      if (animateMap) view.setAttribute('data-dir', mapDirection); else view.removeAttribute('data-dir');
       leaveMap();
       view.innerHTML = Views.mapView(state);
       initMap();
       return;
     }
+    view.classList.remove('map-enter');
     leaveMap();
     view.classList.remove('flush');
     if (soft && state.tab === 'group') return;
