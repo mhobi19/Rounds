@@ -71,7 +71,7 @@
           '<h2>Mit Code beitreten</h2>' +
           '<p class="muted">Ein Freund schickt dir den 6-stelligen Code aus seiner Gruppe.</p>' +
           '<form id="join-form" class="inline-form" novalidate>' +
-            '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="CODE" aria-label="Einladungscode">' +
+            '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="one-time-code" placeholder="CODE" aria-label="Einladungscode">' +
             '<button class="btn primary" type="submit">Beitreten</button>' +
           '</form>' +
         '</div>' +
@@ -570,7 +570,7 @@
         '<section class="gsec"><h3>Weitere Gruppen</h3>' +
           '<details class="fold"><summary>Beitreten oder erstellen</summary>' +
             '<form id="join-form" class="inline-form" novalidate>' +
-              '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="Code" aria-label="Einladungscode">' +
+              '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="one-time-code" placeholder="Code" aria-label="Einladungscode">' +
               '<button class="btn" type="submit">Beitreten</button>' +
             '</form>' +
             '<form id="create-form" class="inline-form" novalidate>' +
