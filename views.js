@@ -84,6 +84,8 @@
           '</form>' +
         '</div>' +
         '<p class="msg" id="group-msg" role="alert"></p>' +
+        '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
+        '<button class="btn danger wide" data-action="delete-account">Konto löschen</button>' +
       '</div>';
   }
 
@@ -582,6 +584,7 @@
         manage +
         '<p class="msg" id="group-msg" role="alert"></p>' +
         '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
+        '<button class="btn danger wide" data-action="delete-account">Konto löschen</button>' +
         '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
       '</div>';
   }

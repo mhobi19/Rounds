@@ -1833,6 +1833,39 @@
     toast(msg, 'good');
   }
 
+  async function ownPhotoPaths(uid) {
+    var seen = Object.create(null);
+    for (var from = 0; ; from += 1000) {
+      var r = await sb.from('drinks').select('photo_path').eq('user_id', uid).order('id').range(from, from + 999);
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function (d) { if (d.photo_path) seen[d.photo_path] = true; });
+      if ((r.data || []).length < 1000) break;
+    }
+    for (var g = 0; g < state.groups.length; g++) {
+      var folder = state.groups[g].id + '/' + uid;
+      for (var off = 0; ; off += 1000) {
+        var l = await sb.storage.from(BUCKET).list(folder, { limit: 1000, offset: off });
+        if (l.error) throw l.error;
+        (l.data || []).forEach(function (f) { if (f.id) seen[folder + '/' + f.name] = true; });
+        if ((l.data || []).length < 1000) break;
+      }
+    }
+    return Object.keys(seen);
+  }
+
+  async function forgetLocalAccount(uid) {
+    try {
+      var items = await window.RundeQueue.all();
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].userId === uid) await window.RundeQueue.remove(items[i].id);
+      }
+    } catch (e) { logError('Warteschlange nach Kontolöschung leeren', e); }
+    try {
+      ['runde_group', RECENT_KEY + uid, HEIMWEG_KEY].forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { logError('Gerätedaten nach Kontolöschung löschen', e); }
+    clearCache();
+  }
+
   function downloadText(name, text) {
     var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     var url = URL.createObjectURL(blob);
@@ -2050,6 +2083,45 @@
       } else {
         copyText(text, 'Einladung kopiert.');
       }
+    },
+    'delete-account': async function (t) {
+      if (!sb || !state.session || state.offline || navigator.onLine === false) { toast('Konto löschen geht nur mit Internet.', 'bad'); return; }
+      if (flushing) { toast('Es wird gerade noch etwas hochgeladen. Versuch es gleich nochmal.', 'bad'); return; }
+      var typed = window.prompt('Dein Konto, deine Getränke, Fotos und Standorte werden endgültig gelöscht.\nGruppen, in denen du allein bist, auch. Bist du Admin, übernimmt ein anderes Mitglied.\n\nZur Bestätigung LÖSCHEN eintippen:');
+      if (typed === null) return;
+      var word = typed.trim().normalize('NFC').toUpperCase();
+      if (word !== 'LÖSCHEN' && word !== 'LOESCHEN') { toast('Wort stimmt nicht. Nichts gelöscht.', 'bad'); return; }
+      var uid = state.uid;
+      flushing = true;
+      t.disabled = true;
+      var photosGone = false;
+      try {
+        var check = await sb.rpc('delete_my_account', { p_dry: true });
+        if (check.error) throw check.error;
+        await loadGroups();
+        var paths = await ownPhotoPaths(uid);
+        for (var i = 0; i < paths.length; i += 100) {
+          photosGone = true;
+          var x = await sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
+          if (x.error) throw x.error;
+        }
+        var r = await sb.rpc('delete_my_account', { p_dry: false });
+        if (r.error) throw r.error;
+      } catch (e) {
+        logError('Konto löschen', e);
+        toast(photosGone ? 'Löschen wurde unterbrochen. Bitte nochmal auf Konto löschen tippen.' : humanError(e) + ' Nichts gelöscht.', 'bad', 6000);
+        t.disabled = false;
+        flushing = false;
+        return;
+      }
+      await forgetLocalAccount(uid);
+      var out = await sb.auth.signOut({ scope: 'local' });
+      if (out.error) logError('Abmelden nach Kontolöschung', out.error);
+      flushing = false;
+      state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
+      state.authMode = 'login';
+      showAuth();
+      toast('Dein Konto wurde gelöscht.', 'good', 5000);
     },
     'logout': async function () {
       var r = await sb.auth.signOut();
