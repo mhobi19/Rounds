@@ -84,8 +84,21 @@
   /* Punkte = ABV / 5 pro Standardportion der Kategorie, anteilig nach Menge,
      auf 0,1 gerundet (halb auf). Reine Ganzzahl-Rechnung, damit das Ergebnis
      exakt dem SQL round(abv * ml / (5 * ref), 1) entspricht. */
-  function pointsRaw(abv, volumeMl, refMl) {
+  /* Bier zählt nach Glasgröße: 0,2 l = 0,5 | 0,3 und 0,33 l = 1 | 0,5 l = 2 | 1 l = 4 (bei 5 %).
+     Dazwischen gerade Linien, darüber 4 Punkte je Liter. Ganzzahl-Rechnung wie in SQL (bier_tenths). */
+  function bierTenths(abvT, ml) {
+    var n, d;
+    if (ml <= 200) { n = ml; d = 400; }
+    else if (ml <= 300) { n = ml - 100; d = 200; }
+    else if (ml <= 330) { n = 1; d = 1; }
+    else if (ml <= 500) { n = ml - 160; d = 170; }
+    else { n = ml; d = 250; }
+    return Math.floor((2 * abvT * n + POINT_DIVISOR * d) / (10 * d));
+  }
+
+  function pointsRaw(abv, volumeMl, refMl, category) {
     var abvT = Math.round(abv * 10);
+    if (category === 'bier') return bierTenths(abvT, volumeMl) / 10;
     var tenths = Math.floor((2 * abvT * volumeMl + POINT_DIVISOR * refMl) / (10 * refMl));
     return tenths / 10;
   }
@@ -486,7 +499,30 @@
     return false;
   }
 
-  var KNOWN_MSG = /^(Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+  /* Zähler: Kippe und Snus je 0,1 Punkt, Kotzen ohne Punkte. Höchstens 2 Punkte pro Abend aus Zählern. */
+  var COUNTER_KINDS = [
+    { key: 'kippe', label: 'Zigarette', points: 0.1, photo: true },
+    { key: 'snus', label: 'Snus', points: 0.1, photo: true },
+    { key: 'kotz', label: 'Kotzen', points: 0, photo: false }
+  ];
+  var COUNTER_DAY_CAP = 2;
+
+  function counterDef(key) {
+    for (var i = 0; i < COUNTER_KINDS.length; i++) if (COUNTER_KINDS[i].key === key) return COUNTER_KINDS[i];
+    return null;
+  }
+
+  function countersSummary(rows, day) {
+    var today = { kippe: 0, snus: 0, kotz: 0 }, total = { kippe: 0, snus: 0, kotz: 0 }, pts = 0;
+    (rows || []).forEach(function (r) {
+      if (!r || !Object.prototype.hasOwnProperty.call(total, r.kind)) return;
+      total[r.kind]++;
+      if (r.party_day === day) { today[r.kind]++; pts += Number(r.points) || 0; }
+    });
+    return { today: today, total: total, pointsToday: Math.round(pts * 10) / 10 };
+  }
+
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -613,6 +649,11 @@
     presetByKey: presetByKey,
     presetsOf: presetsOf,
     pointsRaw: pointsRaw,
+    bierTenths: bierTenths,
+    COUNTER_KINDS: COUNTER_KINDS,
+    COUNTER_DAY_CAP: COUNTER_DAY_CAP,
+    counterDef: counterDef,
+    countersSummary: countersSummary,
     isNetworkError: isNetworkError,
     RECENT_SHOWN: RECENT_SHOWN,
     dayLabel: dayLabel,

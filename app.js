@@ -408,6 +408,7 @@
   }
 
   async function flushQueue(manual) {
+    flushCounters();
     if (flushing || !sb || !state.session || state.offline) return;
     if (navigator.onLine === false) { if (manual) toast('Noch kein Netz.', 'bad'); return; }
     flushing = true;
@@ -446,6 +447,192 @@
       await refreshGroupData(false);
     } else {
       render(true);
+    }
+  }
+
+  /* ---------- Zähler: Zigarette, Snus, Kotzen ---------- */
+  var CQ_PREFIX = 'runde_counterq_';
+  var flushingCounters = false;
+
+  function readCounterQueue() {
+    try {
+      var raw = localStorage.getItem(CQ_PREFIX + state.uid);
+      var list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) { logError('Zähler-Warteschlange lesen', e); return []; }
+  }
+
+  function writeCounterQueue(list) {
+    if (list.length) localStorage.setItem(CQ_PREFIX + state.uid, JSON.stringify(list));
+    else localStorage.removeItem(CQ_PREFIX + state.uid);
+  }
+
+  function counterArgs(item) {
+    return { p_group: item.groupId, p_kind: item.kind, p_party_day: item.partyDay, p_id: item.id, p_photo_path: item.path || null, p_taken_at: item.takenAt };
+  }
+
+  function counterViewData() {
+    var cs = state.cs;
+    var gid = cs.gid;
+    return {
+      sum: Logic.countersSummary(cs.rows, Logic.partyDay(new Date())),
+      busy: cs.busy, error: cs.error,
+      queued: readCounterQueue().filter(function (i) { return i.groupId === gid; }).length,
+      offline: !!state.offline || navigator.onLine === false
+    };
+  }
+
+  function renderCounters() {
+    if (!state.cs) return;
+    var s = $('sheet');
+    var body = s.querySelector('.sheet-body');
+    var scroll = body ? body.scrollTop : 0;
+    s.innerHTML = Views.counterSheetView(counterViewData());
+    showSheet(s);
+    document.body.style.overflow = 'hidden';
+    var nb = s.querySelector('.sheet-body');
+    if (nb) nb.scrollTop = scroll;
+  }
+
+  async function loadCounters() {
+    var cs = state.cs;
+    if (!cs) return;
+    var queued = readCounterQueue().filter(function (i) { return i.groupId === cs.gid; }).map(function (i) {
+      return { kind: i.kind, party_day: i.partyDay, points: 0 };
+    });
+    if (!sb || state.offline || navigator.onLine === false) {
+      cs.rows = queued; cs.loaded = true; renderCounters(); return;
+    }
+    var r = await sb.from('counters').select('kind,party_day,points').eq('group_id', cs.gid).eq('user_id', state.uid)
+      .order('created_at', { ascending: false }).limit(5000);
+    if (state.cs !== cs) return;
+    if (r.error) { logError('Zähler laden', r.error); cs.error = humanError(r.error); cs.rows = queued; }
+    else { cs.error = null; cs.rows = queued.concat(r.data || []); }
+    cs.loaded = true;
+    renderCounters();
+  }
+
+  async function openCounters() {
+    if (!state.group) { toast('Erst eine Gruppe erstellen oder beitreten.'); return; }
+    var gid = state.group.id;
+    closeSheet();
+    state.cs = { gid: gid, rows: [], loaded: false, busy: false, error: null, kind: null };
+    renderCounters();
+    await loadCounters();
+  }
+
+  async function flushCounters() {
+    if (flushingCounters || !sb || !state.session || state.offline || !state.uid) return;
+    if (navigator.onLine === false) return;
+    var list = readCounterQueue();
+    if (!list.length) return;
+    flushingCounters = true;
+    var done = {}, sent = 0, stop = false;
+    try {
+      for (var i = 0; i < list.length && !stop; i++) {
+        var item = list[i];
+        try {
+          var r = await sb.rpc('log_counter', counterArgs(item));
+          if (r.error) throw r.error;
+          done[item.id] = true; sent++;
+        } catch (e) {
+          if (Logic.isNetworkError(e)) { logError('Zähler-Warteschlange: kein Netz', e); stop = true; }
+          else if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
+            logError('Zähler-Warteschlange: Datenbank-Update fehlt (migration_paket15.sql)', e); stop = true;
+          } else { logError('Zähler-Warteschlange: abgelehnt', e); done[item.id] = true; }
+        }
+      }
+      writeCounterQueue(readCounterQueue().filter(function (i) { return !done[i.id]; }));
+    } catch (e) {
+      logError('Zähler-Warteschlange', e);
+    } finally {
+      flushingCounters = false;
+    }
+    if (sent) {
+      if (state.cs) await loadCounters();
+      refreshGroupData(true);
+    }
+  }
+
+  async function addCounter(kind, file) {
+    var cs = state.cs;
+    if (!cs || cs.busy || !state.group || !Logic.counterDef(kind)) return;
+    var gid = state.group.id;
+    var item = { id: uuid(), kind: kind, groupId: gid, userId: state.uid, partyDay: Logic.partyDay(new Date()), takenAt: new Date().toISOString() };
+    var offline = navigator.onLine === false || !!state.offline;
+    if (file && offline) { toast('Fotos brauchen Netz. Zähl ohne Foto oder versuch es später.', 'bad', 5000); return; }
+    cs.busy = true; cs.error = null;
+    renderCounters();
+    try {
+      if (offline) throw new Error('offline');
+      if (file) {
+        var blob = await fileToBlob(file);
+        item.path = gid + '/' + state.uid + '/' + uuid() + '.jpg';
+        var up = await sb.storage.from(BUCKET).upload(item.path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
+        if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) throw up.error;
+      }
+      var r = await sb.rpc('log_counter', counterArgs(item));
+      if (r.error) throw r.error;
+      var res = r.data || {};
+      var def = Logic.counterDef(kind);
+      cs.rows.unshift({ kind: kind, party_day: item.partyDay, points: Number(res.points) || 0 });
+      if (def.points > 0 && Number(res.points) <= 0) toast('Zähler-Limit für heute erreicht: gezählt, aber ohne Punkte.', null, 4200);
+      else if (def.points > 0) toast('+' + Logic.fmt(res.points) + ' Punkte', 'good', 1800);
+      else toast('Gezählt.', null, 1500);
+      refreshGroupData(true);
+    } catch (e) {
+      if (Logic.isNetworkError(e) && !file) {
+        try {
+          var q = readCounterQueue(); q.push(item); writeCounterQueue(q);
+          cs.rows.unshift({ kind: kind, party_day: item.partyDay, points: 0 });
+          toast('Kein Netz. Gezählt, wird später gesendet.', 'good', 3600);
+        } catch (qe) {
+          logError('Zähler offline speichern', qe);
+          toast('Konnte nicht gespeichert werden.', 'bad');
+        }
+      } else {
+        logError('Zähler speichern', e);
+        if (item.path) sb.storage.from(BUCKET).remove([item.path]).then(function (x) { if (x.error) logError('Foto aufräumen', x.error); });
+        toast(Logic.isNetworkError(e) ? 'Foto konnte nicht gesendet werden. Kein Netz.' : humanError(e), 'bad', 4200);
+      }
+    } finally {
+      cs.busy = false;
+      if (state.cs === cs) renderCounters();
+    }
+  }
+
+  async function undoCounter(kind) {
+    var cs = state.cs;
+    if (!cs || cs.busy || !state.group || !Logic.counterDef(kind)) return;
+    var gid = state.group.id;
+    var q = readCounterQueue();
+    var qi = -1;
+    for (var i = q.length - 1; i >= 0; i--) { if (q[i].kind === kind && q[i].groupId === gid) { qi = i; break; } }
+    var ri = -1;
+    for (var j = 0; j < cs.rows.length; j++) { if (cs.rows[j].kind === kind) { ri = j; break; } }
+    if (qi >= 0) {
+      q.splice(qi, 1);
+      try { writeCounterQueue(q); } catch (e) { logError('Zähler zurücknehmen', e); toast('Konnte nicht zurückgenommen werden.', 'bad'); return; }
+      if (ri >= 0) cs.rows.splice(ri, 1);
+      renderCounters();
+      return;
+    }
+    if (navigator.onLine === false || state.offline) { toast('Zurücknehmen geht nur mit Netz.', 'bad'); return; }
+    cs.busy = true; renderCounters();
+    try {
+      var r = await sb.rpc('undo_counter', { p_group: gid, p_kind: kind });
+      if (r.error) throw r.error;
+      var path = r.data && r.data.photo_path;
+      if (path) sb.storage.from(BUCKET).remove([path]).then(function (x) { if (x.error) logError('Foto löschen', x.error); });
+      if (ri >= 0) cs.rows.splice(ri, 1);
+      toast('Zurückgenommen.', null, 1500);
+      refreshGroupData(true);
+    } catch (e) {
+      logError('Zähler zurücknehmen', e);
+      toast(humanError(e), 'bad', 4200);
+    } finally {
+      cs.busy = false;
+      if (state.cs === cs) renderCounters();
     }
   }
 
@@ -1229,6 +1416,7 @@
   function closeSheet() {
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
     state.log = null;
+    state.cs = null;
     if (state.abend && state.abend.url) URL.revokeObjectURL(state.abend.url);
     state.abend = null;
     var s = $('sheet');
@@ -1398,18 +1586,22 @@
     });
   }
 
+  async function fileToBlob(file) {
+    var src = null;
+    if (window.createImageBitmap) {
+      try {
+        var bmp = await window.createImageBitmap(file, { imageOrientation: 'from-image' });
+        src = { src: bmp, w: bmp.width, h: bmp.height };
+      } catch (e) { logError('createImageBitmap', e); }
+    }
+    if (!src) src = await loadImage(file);
+    return drawToBlob(src.src, src.w, src.h);
+  }
+
   async function handleFile(file) {
     if (!file || !state.log) return;
     try {
-      var src = null;
-      if (window.createImageBitmap) {
-        try {
-          var bmp = await window.createImageBitmap(file, { imageOrientation: 'from-image' });
-          src = { src: bmp, w: bmp.width, h: bmp.height };
-        } catch (e) { logError('createImageBitmap', e); }
-      }
-      if (!src) src = await loadImage(file);
-      setPhoto(await drawToBlob(src.src, src.w, src.h));
+      setPhoto(await fileToBlob(file));
     } catch (e) {
       logError('Foto-Datei', e);
       toast(humanError(e), 'bad');
@@ -1801,6 +1993,19 @@
     return r;
   }
 
+  async function listFilePaths(prefix) {
+    var files = [], folders = [];
+    for (var off = 0; ; off += 1000) {
+      var l = await sb.storage.from(BUCKET).list(prefix, { limit: 1000, offset: off });
+      if (l.error) throw l.error;
+      var rows = l.data || [];
+      rows.forEach(function (f) { if (f.id) files.push(prefix + '/' + f.name); else folders.push(prefix + '/' + f.name); });
+      if (rows.length < 1000) break;
+    }
+    for (var i = 0; i < folders.length; i++) files = files.concat(await listFilePaths(folders[i]));
+    return files;
+  }
+
   async function removePhotos(gid, uid) {
     var paths = [];
     for (var from = 0; ; from += 1000) {
@@ -1811,6 +2016,12 @@
       (r.data || []).forEach(function (d) { if (d.photo_path) paths.push(d.photo_path); });
       if ((r.data || []).length < 1000) break;
     }
+    try {
+      var more = await listFilePaths(uid ? gid + '/' + uid : gid);
+      var seen = {};
+      paths.forEach(function (p) { seen[p] = true; });
+      more.forEach(function (p) { if (!seen[p]) { seen[p] = true; paths.push(p); } });
+    } catch (e) { logError('Foto-Ordner lesen', e); }
     for (var i = 0; i < paths.length; i += 100) {
       var x = await sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
       if (x.error) { logError('Fotos löschen', x.error); toast('Fotos konnten nicht gelöscht werden. Nichts geändert.', 'bad'); return false; }
@@ -1861,7 +2072,7 @@
       }
     } catch (e) { logError('Warteschlange nach Kontolöschung leeren', e); }
     try {
-      ['runde_group', RECENT_KEY + uid, HEIMWEG_KEY].forEach(function (k) { localStorage.removeItem(k); });
+      ['runde_group', RECENT_KEY + uid, HEIMWEG_KEY, CQ_PREFIX + uid].forEach(function (k) { localStorage.removeItem(k); });
     } catch (e) { logError('Gerätedaten nach Kontolöschung löschen', e); }
     clearCache();
   }
@@ -1964,6 +2175,14 @@
     'period': function (t) { state.period = t.getAttribute('data-period'); loadBoard(); },
     'map-period': function (t) { state.mapPeriod = t.getAttribute('data-period'); loadMapData(); },
     'open-log': openLog,
+    'open-counters': function () { return openCounters(); },
+    'counter-add': function (t) { return addCounter(t.getAttribute('data-kind'), null); },
+    'counter-photo': function (t) {
+      if (!state.cs || state.cs.busy) return;
+      state.cs.kind = t.getAttribute('data-kind');
+      $('counter-file').click();
+    },
+    'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
     'log-category': function (t) { pickCategory(t.getAttribute('data-key')); },
     'log-preset': function (t) { pickPreset(t.getAttribute('data-key')); },
@@ -2262,6 +2481,12 @@
         state.prefs[k] = e.target.value;
         savePrefs();
         toast('Gespeichert.', 'good');
+        return;
+      }
+      if (e.target.id === 'counter-file') {
+        var cf = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (cf && state.cs && state.cs.kind) addCounter(state.cs.kind, cf);
         return;
       }
       if (e.target.id === 'file-fallback') {

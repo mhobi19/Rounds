@@ -537,7 +537,7 @@
       rulesBody += '<p class="tiny muted">Nur Admins ändern die Limits.</p>';
     }
     rulesBody += '<details class="fold"><summary>So zählen die Punkte</summary>' +
-      '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Pils 0,5 l = 1, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p></details>';
+      '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p></details>';
 
     var manage = isAdmin
       ? '<details class="fold danger-zone" id="manage-fold"' + (state.manageOpen ? ' open' : '') + '><summary>Gruppe verwalten</summary>' +
@@ -603,7 +603,7 @@
     var v = logDrinkValues(ls);
     var err = Logic.validateDrink(v);
     if (err) return '<div class="preview muted">' + esc(err) + '</div>';
-    var raw = Logic.pointsRaw(v.abv, v.volumeMl, v.refMl);
+    var raw = Logic.pointsRaw(v.abv, v.volumeMl, v.refMl, v.category);
     var g = Logic.alcoholGrams(v.abv, v.volumeMl);
     var res = Logic.awardPoints({
       pointsRaw: raw, alcoholG: g,
@@ -641,6 +641,42 @@
 
   function logSaveDisabled(ls) {
     return !ls.blob || ls.saving || !!Logic.validateDrink(logDrinkValues(ls));
+  }
+
+  function modeChips(active) {
+    return '<div class="chips mode-chips" role="group">' +
+      '<button type="button" class="chip' + (active === 'drink' ? ' on' : '') + '"' + (active === 'drink' ? ' aria-pressed="true"' : ' data-action="open-log"') + '>Getränk</button>' +
+      '<button type="button" class="chip' + (active === 'counter' ? ' on' : '') + '"' + (active === 'counter' ? ' aria-pressed="true"' : ' data-action="open-counters"') + '>Zähler</button>' +
+    '</div>';
+  }
+
+  /* ---------- Zähler: Zigarette, Snus, Kotzen ---------- */
+  function counterSheetView(cv) {
+    var sum = cv.sum;
+    var rows = Logic.COUNTER_KINDS.map(function (k) {
+      var sub = k.points > 0 ? '+' + fmt(k.points) + ' Punkte · Foto optional' : 'Ohne Punkte · nur für dich';
+      var dis = cv.busy ? ' disabled' : '';
+      return '<div class="cnt">' +
+        '<span class="cnt-ic">' + icon(k.key) + '</span>' +
+        '<div class="cnt-t"><b>' + esc(k.label) + '</b><small>' + esc(sub) + '</small>' +
+          '<small>Heute ' + (sum.today[k.key] || 0) + ' · Gesamt ' + (sum.total[k.key] || 0) + '</small></div>' +
+        '<div class="cnt-b">' +
+          (k.photo ? '<button type="button" class="icon-btn" data-action="counter-photo" data-kind="' + esc(k.key) + '" aria-label="' + esc(k.label) + ' mit Foto zählen"' + dis + '>' + icon('camera') + '</button>' : '') +
+          '<button type="button" class="icon-btn" data-action="counter-undo" data-kind="' + esc(k.key) + '" aria-label="Letzte(n) ' + esc(k.label) + ' zurücknehmen"' + dis + '>' + icon('minus') + '</button>' +
+          '<button type="button" class="btn primary cnt-plus" data-action="counter-add" data-kind="' + esc(k.key) + '" aria-label="' + esc(k.label) + ' zählen"' + dis + '>' + icon('plus') + '1</button>' +
+        '</div></div>';
+    }).join('');
+    var notes = '';
+    if (cv.error) notes += '<p class="msg" role="alert">' + esc(cv.error) + '</p>';
+    if (cv.queued > 0) notes += '<p class="tiny muted">' + cv.queued + (cv.queued === 1 ? ' Zähler wartet' : ' Zähler warten') + ' auf Netz und wird automatisch gesendet.</p>';
+    else if (cv.offline) notes += '<p class="tiny muted">Kein Netz. Zählen geht trotzdem, Fotos brauchen Netz.</p>';
+    return '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Zähler">' +
+      '<header class="sheet-head"><h2>Zähler</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="sheet-body">' + modeChips('counter') + rows + notes +
+        '<p class="cnt-sum">Zähler-Punkte heute: <b>' + fmt(sum.pointsToday) + '</b> von höchstens ' + fmt(Logic.COUNTER_DAY_CAP) + '. Die Gruppe sieht nur die Punkte in der Rangliste.</p>' +
+        '<p class="tiny muted">Nach dem Kotzen: Wasser in kleinen Schlucken, kurz hinsetzen, nicht allein lassen. Bei Bewusstlosigkeit oder Atemproblemen sofort 112.</p>' +
+      '</div>' +
+      '<footer class="sheet-foot"><button class="btn wide" data-action="close-sheet">Fertig</button></footer></div>';
   }
 
   function logSheetView(ls, ctx) {
@@ -682,6 +718,7 @@
       '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
         '<header class="sheet-head"><h2>Getränk loggen</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
         '<div class="sheet-body">' +
+          modeChips('drink') +
           quick +
           '<div class="cats">' + catButtons + '</div>' +
           body +
@@ -715,6 +752,7 @@
     mapPopup: mapPopup,
     groupView: groupView,
     logSheetView: logSheetView,
+    counterSheetView: counterSheetView,
     logPreview: logPreview,
     logPhoto: logPhoto,
     geoLine: geoLine,
