@@ -10,7 +10,7 @@
   var REFRESH_MS = 30000;
   var PHOTO_TTL_MS = 50 * 60 * 1000;
   var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
+  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
 
   var sb = null;
   var state = {
@@ -20,7 +20,7 @@
     tab: 'rank', period: 'heute', mapPeriod: 'woche',
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
-    feedMode: 'feed', galDrinks: null, galDay: null, galError: null
+    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, wr: null
   };
   var CACHE_KEY = 'runde_cache';
   var flushing = false;
@@ -314,12 +314,12 @@
 
   async function loadGroups() {
     var r = await sb.from('group_members')
-      .select('role,groups(id,name,invite_code,daily_limit,alcohol_limit_g)')
+      .select('role,groups(id,name,invite_code,daily_limit,alcohol_limit_g,streak_on)')
       .eq('user_id', state.uid);
     if (r.error) throw r.error;
     state.groups = (r.data || []).filter(function (x) { return x.groups; }).map(function (x) {
       var g = x.groups;
-      return { id: g.id, name: g.name, invite_code: g.invite_code, daily_limit: g.daily_limit, alcohol_limit_g: g.alcohol_limit_g, role: x.role };
+      return { id: g.id, name: g.name, invite_code: g.invite_code, daily_limit: g.daily_limit, alcohol_limit_g: g.alcohol_limit_g, streak_on: !!g.streak_on, role: x.role };
     });
     state.groups.sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); });
     if (state.group) {
@@ -384,7 +384,7 @@
     try { list = await window.RundeQueue.all(); } catch (e) { logError('Warteschlange lesen', e); }
     (state.pending || []).forEach(function (i) { if (i.thumb) URL.revokeObjectURL(i.thumb); });
     state.pending = list.filter(function (i) { return i.userId === state.uid; }).map(function (i) {
-      return { id: i.id, groupId: i.groupId, drink: i.drink, failed: i.failed || null, thumb: i.blob ? URL.createObjectURL(i.blob) : null };
+      return { id: i.id, groupId: i.groupId, drink: i.drink, takenAt: i.takenAt || null, failed: i.failed || null, thumb: i.blob ? URL.createObjectURL(i.blob) : null };
     });
   }
 
@@ -1122,7 +1122,7 @@
     var busy = false;
 
     function overlayOpen() {
-      return !$('sheet').hidden || !$('lightbox').hidden || !$('camera').hidden;
+      return !$('sheet').hidden || !$('lightbox').hidden || !$('camera').hidden || !$('wrapped').hidden;
     }
 
     function eligible(t, x) {
@@ -1363,8 +1363,14 @@
   }
 
   function logCtx() {
+    var gid = state.group.id;
     return {
       recent: state.log && state.log.recent ? state.log.recent : [],
+      streak: {
+        on: !!state.group.streak_on,
+        lastMs: Logic.lastDrinkMs(state.drinks, (state.pending || []).filter(function (i) { return i.groupId === gid; }), state.uid),
+        nowMs: Date.now()
+      },
       usage: state.today,
       limits: { points: state.group.daily_limit == null ? null : Number(state.group.daily_limit), grams: state.group.alcohol_limit_g == null ? null : Number(state.group.alcohol_limit_g) }
     };
@@ -1947,6 +1953,8 @@
         toast((res.reason === 'alkohol' ? 'Alkohol-Obergrenze erreicht' : 'Punkte-Limit erreicht') + ': keine Punkte mehr heute. Wasser, Essen, Pause.', 'bad', 5200);
       } else if (res.capped) {
         toast('+' + Logic.fmt(res.points) + ' Punkte gezählt (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ' erreicht).', 'good', 4600);
+      } else if (Number(res.streak) > 1) {
+        toast('+' + Logic.fmt(res.points) + ' Punkte · Streak ×' + Logic.fmt(res.streak), 'good', 4200);
       } else {
         toast('+' + Logic.fmt(res.points) + ' Punkte', 'good');
       }
@@ -1982,6 +1990,274 @@
         toast(humanError(e), 'bad');
       }
     }
+  }
+
+  /* ---------- Monatsrückblick ---------- */
+  var WR_DUR = 7000;
+  var wrLoop = { raf: 0, last: 0, elapsed: 0, held: false, downAt: 0, downX: 0, counting: 0 };
+
+  function wrReduced() { return reducedMotion(); }
+
+  function wrStop() {
+    if (wrLoop.raf) cancelAnimationFrame(wrLoop.raf);
+    wrLoop.raf = 0;
+    if (wrLoop.counting) cancelAnimationFrame(wrLoop.counting);
+    wrLoop.counting = 0;
+  }
+
+  function wrCountUp() {
+    if (wrLoop.counting) cancelAnimationFrame(wrLoop.counting);
+    wrLoop.counting = 0;
+    var el = document.querySelector('#wrapped .wr-num[data-count]');
+    if (!el || wrReduced()) return;
+    var target = Number(el.getAttribute('data-count'));
+    if (!isFinite(target) || target <= 0) return;
+    var t0 = performance.now();
+    el.textContent = '0';
+    function step(ts) {
+      var k = Math.min(1, (ts - t0) / 900);
+      var e = 1 - Math.pow(1 - k, 3);
+      el.textContent = String(Math.round(target * e));
+      if (k < 1) wrLoop.counting = requestAnimationFrame(step); else { el.textContent = String(target); wrLoop.counting = 0; }
+    }
+    wrLoop.counting = requestAnimationFrame(step);
+  }
+
+  function renderWrapped() {
+    var el = $('wrapped');
+    if (!el || !state.wr) return;
+    el.innerHTML = Views.wrappedView(state.wr);
+    wrCountUp();
+  }
+
+  function wrTick(ts) {
+    var wr = state.wr;
+    if (!wr) { wrLoop.raf = 0; return; }
+    var dt = wrLoop.last ? Math.min(100, ts - wrLoop.last) : 0;
+    wrLoop.last = ts;
+    var total = Views.wrappedPageCount(wr);
+    var onLast = (wr.i || 0) >= total - 1;
+    var auto = !wr.loading && !onLast && !wrReduced();
+    if (auto && !wrLoop.held) wrLoop.elapsed += dt;
+    var now = document.querySelector('#wrapped .wr-seg.now i');
+    if (now) now.style.width = (onLast || wr.loading ? 100 : Math.min(100, wrLoop.elapsed / WR_DUR * 100)) + '%';
+    if (auto && wrLoop.elapsed >= WR_DUR) { wrGo((wr.i || 0) + 1); }
+    wrLoop.raf = requestAnimationFrame(wrTick);
+  }
+
+  function wrStart() {
+    wrStop();
+    wrLoop.last = 0;
+    wrLoop.raf = requestAnimationFrame(wrTick);
+  }
+
+  function wrGo(n) {
+    var wr = state.wr;
+    if (!wr) return;
+    var total = Views.wrappedPageCount(wr);
+    if (n < 0) n = 0;
+    if (n > total - 1) n = total - 1;
+    wrLoop.elapsed = 0;
+    if (n === (wr.i || 0)) return;
+    wr.i = n;
+    renderWrapped();
+  }
+
+  function closeWrapped() {
+    wrStop();
+    var wr = state.wr;
+    if (wr && wr.url) URL.revokeObjectURL(wr.url);
+    state.wr = null;
+    var el = $('wrapped');
+    el.hidden = true;
+    el.innerHTML = '';
+    if ($('sheet').hidden) document.body.style.overflow = '';
+  }
+
+  async function drawWrappedCard(wr) {
+    var W = 1080, H = 1920;
+    var d = wr.data;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    if (!ctx) throw new Error('Canvas nicht verfügbar');
+    var FONT = '-apple-system, "SF Pro Display", system-ui, "Segoe UI", sans-serif';
+    var fav = d.favoriteCategory;
+    var imgs = await Promise.all([
+      svgImage(symbolSvg('d-logo')),
+      fav && document.getElementById('d-' + fav.key) ? svgImage(symbolSvg('d-' + fav.key)) : Promise.resolve(null)
+    ]);
+    var bg = ctx.createLinearGradient(100, 0, 980, H);
+    bg.addColorStop(0, '#e0832e'); bg.addColorStop(0.5, '#b8244f'); bg.addColorStop(1, '#3d0c25');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    var spot = ctx.createRadialGradient(900, 220, 0, 900, 220, 760);
+    spot.addColorStop(0, 'rgba(255,222,170,.4)'); spot.addColorStop(1, 'rgba(255,222,170,0)');
+    ctx.fillStyle = spot; ctx.fillRect(0, 0, W, H);
+    [[70, 980, 14], [1010, 620, 26], [990, 1840, 14], [110, 1810, 26], [960, 400, 12], [90, 560, 18]].forEach(function (b) {
+      ctx.beginPath(); ctx.arc(b[0], b[1], b[2], 0, Math.PI * 2);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(111,147,255,.9)'; ctx.stroke();
+      ctx.fillStyle = 'rgba(111,147,255,.16)'; ctx.fill();
+    });
+    ctx.drawImage(imgs[0], 80, 80, 104, 104);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = '800 54px ' + FONT;
+    ctx.fillText('Rounds', 206, 150);
+    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '600 38px ' + FONT;
+    ctx.fillText(wr.label + ' ' + wr.year, 1000, 146);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.font = '700 36px ' + FONT;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '8px';
+    ctx.fillText('MEIN ' + wr.label.toUpperCase(), W / 2 + 4, 470);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = 'rgba(40,5,20,.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.font = '800 380px ' + FONT;
+    ctx.fillText(String(d.count), W / 2, 830);
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.font = '600 54px ' + FONT;
+    ctx.fillText((d.count === 1 ? 'Getränk' : 'Getränke') + ' an ' + d.nights + (d.nights === 1 ? ' Abend' : ' Abenden'), W / 2, 920);
+
+    var px = 80, py = 1010, pw = 920, ph = 300;
+    roundRect(ctx, px, py, pw, ph, 44);
+    ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.stroke();
+    var cw = pw / 3;
+    function label(txt, cx) {
+      ctx.fillStyle = 'rgba(255,255,255,.78)'; ctx.font = '700 28px ' + FONT;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '5px';
+      ctx.fillText(txt, cx + 2, py + 66);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    }
+    label('PLATZ', px + cw / 2);
+    ctx.fillStyle = '#fff'; ctx.font = '800 120px ' + FONT;
+    ctx.fillText(wr.rank ? String(wr.rank.rank) : '–', px + cw / 2, py + 192);
+    ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = '600 32px ' + FONT;
+    ctx.fillText(wr.rank && wr.rank.total > 1 ? 'von ' + wr.rank.total : ' ', px + cw / 2, py + 244);
+    label('PUNKTE', px + cw * 1.5);
+    ctx.fillStyle = '#fff'; ctx.font = '800 120px ' + FONT;
+    ctx.fillText(Logic.fmt(wr.rank ? wr.rank.points : d.points), px + cw * 1.5, py + 192);
+    ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = '600 32px ' + FONT;
+    ctx.fillText('im Monat', px + cw * 1.5, py + 244);
+    label('SORTE', px + cw * 2.5);
+    if (imgs[1]) {
+      ctx.drawImage(imgs[1], px + cw * 2.5 - 62, py + 92, 124, 124);
+      ctx.fillStyle = '#fff'; ctx.font = '700 32px ' + FONT;
+      ctx.fillText(fav.label, px + cw * 2.5, py + 262);
+    } else {
+      ctx.fillStyle = '#fff'; ctx.font = '800 120px ' + FONT;
+      ctx.fillText('–', px + cw * 2.5, py + 192);
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.font = '700 30px ' + FONT;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+    ctx.fillText('MEINE TOP ' + Math.min(3, d.top.length), W / 2 + 3, 1424);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    d.top.slice(0, 3).forEach(function (t, i) {
+      var y = 1508 + i * 84;
+      ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '800 52px ' + FONT;
+      ctx.fillText(String(i + 1), 150, y);
+      ctx.fillStyle = '#fff'; ctx.font = '700 52px ' + FONT;
+      ctx.fillText(fitText(ctx, t.name, 620), 230, y);
+      ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '700 46px ' + FONT;
+      ctx.fillText(t.count + '×', 930, y);
+    });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff'; ctx.font = '700 44px ' + FONT;
+    ctx.fillText(fitText(ctx, 'mit ' + wr.group, 900), W / 2, 1810);
+    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = '500 30px ' + FONT;
+    ctx.fillText(location.host + location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, ''), W / 2, 1860);
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Bild konnte nicht erzeugt werden')); }, 'image/png');
+    });
+  }
+
+  async function openWrapped(preview) {
+    if (!state.group) return;
+    if (state.offline || !sb || navigator.onLine === false) { toast('Der Rückblick braucht Netz.'); return; }
+    var now = new Date();
+    var win = preview ? Logic.monthWindow(now) : Logic.wrappedWindow(now);
+    if (!win) { toast('Den Rückblick gibt es am letzten Tag des Monats.'); return; }
+    var gid = state.group.id;
+    var wr = { loading: true, i: 0, label: win.label, year: win.year, preview: !!preview, group: state.group.name, data: null, rank: null, error: null, url: null, blob: null, file: null, canShare: false };
+    if (state.wr) closeWrapped();
+    state.wr = wr;
+    wrLoop.elapsed = 0; wrLoop.held = false;
+    var el = $('wrapped');
+    el.hidden = false;
+    document.body.style.overflow = 'hidden';
+    renderWrapped();
+    wrStart();
+    try {
+      var rs = await Promise.all([
+        sb.from('drinks').select('category,name,points,party_day,created_at,streak_x,drink_flags(user_id)')
+          .eq('group_id', gid).eq('user_id', state.uid).gte('party_day', win.from).lt('party_day', win.to)
+          .order('created_at', { ascending: true }).limit(3000),
+        sb.rpc('month_board', { p_group: gid, p_from: win.from, p_to: win.to })
+      ]);
+      if (rs[0].error) throw rs[0].error;
+      if (state.wr !== wr) return;
+      wr.data = Logic.computeWrapped(rs[0].data || [], (state.members || []).length || 1);
+      if (rs[1].error) logError('Rückblick: Platz', rs[1].error);
+      else {
+        var mr = Logic.myRank(Logic.rankRows(rs[1].data || []), state.uid);
+        if (mr) wr.rank = { rank: mr.rank, total: mr.total, points: mr.points };
+      }
+    } catch (e) {
+      logError('Rückblick laden', e);
+      wr.error = humanError(e);
+    }
+    if (state.wr !== wr) return;
+    wr.loading = false;
+    wrLoop.elapsed = 0;
+    renderWrapped();
+    if (wr.data && wr.data.count > 0) {
+      try {
+        var blob = await drawWrappedCard(wr);
+        if (state.wr !== wr) return;
+        wr.blob = blob;
+        wr.url = URL.createObjectURL(blob);
+        wr.file = typeof File === 'function' ? new File([blob], 'rounds-' + String(win.label).toLowerCase() + '.png', { type: 'image/png' }) : null;
+        wr.canShare = !!(wr.file && navigator.canShare && navigator.canShare({ files: [wr.file] }));
+        if (Views.wrappedPageCount(wr) - 1 === (wr.i || 0)) renderWrapped();
+      } catch (e2) {
+        logError('Rückblick-Karte', e2);
+      }
+    }
+  }
+
+  async function shareWrapped() {
+    var wr = state.wr;
+    if (!wr || !wr.blob) return;
+    if (wr.canShare) {
+      try {
+        await navigator.share({ files: [wr.file], title: 'Rounds' });
+      } catch (e) {
+        if (e && e.name !== 'AbortError') { logError('Rückblick teilen', e); toast('Teilen nicht möglich.', 'bad'); }
+      }
+      return;
+    }
+    var a = document.createElement('a');
+    var u = URL.createObjectURL(wr.blob);
+    a.href = u;
+    a.download = 'rounds-' + String(wr.label).toLowerCase() + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+    toast('Karte gespeichert.', 'good');
+  }
+
+  async function toggleStreak() {
+    if (!state.group || state.group.role !== 'admin') return;
+    if (state.offline || !sb) { toast('Offline: Der Streak lässt sich nur mit Netz ändern.'); return; }
+    var on = !state.group.streak_on;
+    var r = await sb.rpc('set_streak', { p_group: state.group.id, p_on: on });
+    if (r.error) { logError('set_streak', r.error); toast(humanError(r.error), 'bad'); return; }
+    await loadGroups();
+    renderGroupSelect();
+    render(false);
+    toast(on ? 'Streak-Bonus ist an.' : 'Streak-Bonus ist aus.', 'good');
   }
 
   /* ---------- Aktionen ---------- */
@@ -2133,6 +2409,11 @@
     'reload-stats': function () { state.statsError = null; state.statsDrinks = null; render(true); loadStats(); },
     'flush-queue': function () { flushQueue(true); },
     'open-heimweg': function () { openHeimweg(); },
+    'toggle-streak': function () { return toggleStreak(); },
+    'open-wrapped': function () { return openWrapped(false); },
+    'open-wrapped-preview': function () { return openWrapped(true); },
+    'wr-close': function () { closeWrapped(); },
+    'wr-share': function () { return shareWrapped(); },
     'open-abend': function () { return openAbend(); },
     'abend-share': function () { return shareAbend(); },
     'open-install': async function () {
@@ -2453,6 +2734,29 @@
 
     initSwipe();
     initIndicatorPreview();
+
+    var wrEl = $('wrapped');
+    wrEl.addEventListener('pointerdown', function (e) {
+      if (!state.wr || (e.target.closest && e.target.closest('button,a'))) return;
+      wrLoop.held = true; wrLoop.downAt = performance.now(); wrLoop.downX = e.clientX;
+    });
+    function wrRelease(e, cancelled) {
+      var wasHeld = wrLoop.held;
+      wrLoop.held = false;
+      if (!wasHeld || cancelled || !state.wr) return;
+      if (performance.now() - wrLoop.downAt > 300) return;
+      var w = wrEl.getBoundingClientRect().width || window.innerWidth;
+      wrGo((state.wr.i || 0) + (wrLoop.downX < w / 3 ? -1 : 1));
+    }
+    wrEl.addEventListener('pointerup', function (e) { wrRelease(e, false); });
+    wrEl.addEventListener('pointercancel', function (e) { wrRelease(e, true); });
+    wrEl.addEventListener('pointerleave', function (e) { wrRelease(e, true); });
+    document.addEventListener('keydown', function (e) {
+      if (!state.wr) return;
+      if (e.key === 'Escape') { closeWrapped(); }
+      else if (e.key === 'ArrowRight') { wrGo((state.wr.i || 0) + 1); }
+      else if (e.key === 'ArrowLeft') { wrGo((state.wr.i || 0) - 1); }
+    });
 
     document.addEventListener('submit', function (e) {
       e.preventDefault();

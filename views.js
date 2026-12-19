@@ -144,12 +144,20 @@
     '</div>';
   }
 
+  function wrappedBanner(state) {
+    var w = Logic.wrappedWindow(state.now || new Date());
+    if (!w || state.offline) return '';
+    return '<div class="card wr-banner"><div class="wr-banner-t"><b>Dein ' + esc(w.label) + ' ist da</b>' +
+      '<span>Dein persönlicher Rückblick, nur für dich. Noch bis ' + esc(w.untilLabel) + '.</span></div>' +
+      '<button type="button" class="btn primary" data-action="open-wrapped">Ansehen</button></div>';
+  }
+
   var RANK_MODES = [{ value: 'board', label: 'Rangliste' }, { value: 'stats', label: 'Statistik' }];
 
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + tonightCard(state);
+    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -384,7 +392,7 @@
       '</button>' +
       '<div class="post-body">' +
         '<div class="post-row">' +
-          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol</span></div>' +
+          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + (Number(d.streak_x) > 1 ? ' · <span class="sx">Streak ×' + fmt(d.streak_x) + '</span>' : '') + '</span></div>' +
           '<div class="acts">' + actions + '</div>' +
         '</div>' +
         (!disputed && flagCount ? '<div class="badge warn">' + flagCount + 'x gemeldet</div>' : '') +
@@ -537,11 +545,19 @@
       rulesBody += '<p class="tiny muted">Nur Admins ändern die Limits.</p>';
     }
     rulesBody += '<details class="fold"><summary>So zählen die Punkte</summary>' +
-      '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p></details>';
+      '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p></details>';
+
+    var streakOn = !!g.streak_on;
+    var streakBody = '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' +
+      (isAdmin
+        ? '<button type="button" class="btn wide" data-action="toggle-streak">' + (streakOn ? 'Streak-Bonus ausschalten' : 'Streak-Bonus einschalten') + '</button>'
+        : '<p class="tiny muted">Nur Admins schalten den Streak um.</p>');
 
     var manage = isAdmin
       ? '<details class="fold danger-zone" id="manage-fold"' + (state.manageOpen ? ' open' : '') + '><summary>Gruppe verwalten</summary>' +
           '<p class="tiny muted">Nur du kannst Mitglieder entfernen und die Gruppe löschen. Nach einem Rauswurf: neuen Code erzeugen, sonst kommt die Person mit dem alten Code wieder rein.</p>' +
+          '<button class="btn wide" data-action="open-wrapped-preview">Rückblick-Vorschau (zum Testen)</button>' +
+          '<p class="tiny muted">Zeigt deinen laufenden Monat. Der echte Rückblick erscheint am letzten Tag des Monats für alle.</p>' +
           '<button class="btn wide" data-action="export-csv">' + icon('share') + 'Sicherung als Tabelle laden</button>' +
           '<p class="tiny muted">Alle Getränke deiner Gruppe als CSV-Datei, zum Aufheben oder Öffnen in Excel. Fotos sind nicht dabei.</p>' +
           '<button class="btn wide" data-action="reset-code">Neuen Einladungscode erzeugen</button>' +
@@ -556,6 +572,7 @@
         code +
         '<section class="gsec"><h3>Mitglieder <span class="count">' + members.length + '</span></h3>' + memberList + '</section>' +
         '<section class="gsec"><h3>Limits für den Abend</h3>' + rulesBody + '</section>' +
+        '<section class="gsec"><h3>Streak-Bonus</h3>' + streakBody + '</section>' +
         '<section class="gsec"><h3>Dein Profil</h3>' +
           '<form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +
@@ -605,6 +622,9 @@
     if (err) return '<div class="preview muted">' + esc(err) + '</div>';
     var raw = Logic.pointsRaw(v.abv, v.volumeMl, v.refMl, v.category);
     var g = Logic.alcoholGrams(v.abv, v.volumeMl);
+    var sctx = ctx.streak || null;
+    var st = Logic.streakPreview({ on: !!(sctx && sctx.on), lastMs: sctx ? sctx.lastMs : null, nowMs: sctx ? sctx.nowMs : 0, rawPoints: raw });
+    if (st.mt > 10) raw = Logic.streakApply(raw, st.mt);
     var res = Logic.awardPoints({
       pointsRaw: raw, alcoholG: g,
       usedPoints: ctx.usage.points, usedGrams: ctx.usage.grams,
@@ -616,8 +636,14 @@
     } else if (res.capped) {
       note = '<div class="note warn">Es zählen nur ' + fmt(res.points) + ' Punkte (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ').</div>';
     }
+    if (sctx && sctx.on) {
+      note += st.mt > 10
+        ? '<div class="note streak">Streak ×' + fmt(st.x) + ': letztes Getränk vor ' + st.gapMin + ' Min.</div>'
+        : '<div class="note hint">Streak an: Bonus, wenn das letzte Getränk (ab 1 Punkt) höchstens 90 Min. her ist.</div>';
+    }
     return '<div class="preview">' +
-      '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + (Math.abs((res.capped ? res.points : raw) - 1) < 1e-9 ? 'Punkt' : 'Punkte') + '</div>' +
+      '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + (Math.abs((res.capped ? res.points : raw) - 1) < 1e-9 ? 'Punkt' : 'Punkte') +
+        (st.mt > 10 ? ' <span class="sx">×' + fmt(st.x) + '</span>' : '') + '</div>' +
       '<div class="pv-sub muted">' + fmt(g) + ' g Alkohol · Vorschau</div>' + note +
     '</div>';
   }
@@ -677,6 +703,83 @@
         '<p class="tiny muted">Nach dem Kotzen: Wasser in kleinen Schlucken, kurz hinsetzen, nicht allein lassen. Bei Bewusstlosigkeit oder Atemproblemen sofort 112.</p>' +
       '</div>' +
       '<footer class="sheet-foot"><button class="btn wide" data-action="close-sheet">Fertig</button></footer></div>';
+  }
+
+
+  /* ---------- Monatsrückblick (Vollbild-Karten zum Durchtippen) ---------- */
+  function wrPage(theme, html) { return { theme: theme, html: html }; }
+
+  function wrappedPages(wr) {
+    var pages = [];
+    var d = wr.data;
+    var tag = wr.preview ? '<span class="wr-tag">Vorschau</span>' : '';
+    pages.push(wrPage('a', tag + '<p class="wr-k">Dein Monat</p><h2 class="wr-huge">' + esc(wr.label) + '</h2><p class="wr-sub">' + esc(wr.year) + ' · ' + esc(wr.group) + '</p><p class="wr-hint">Tippe, um weiterzugehen</p>'));
+    if (wr.loading) {
+      pages.push(wrPage('b', '<p class="wr-k">Einen Moment</p><p class="wr-sub">Dein Rückblick wird erstellt…</p>'));
+      return pages;
+    }
+    if (wr.error || !d) {
+      pages.push(wrPage('b', '<p class="wr-k">Das hat nicht geklappt</p><p class="wr-sub">' + esc(wr.error || 'Der Rückblick konnte nicht geladen werden.') + '</p>'));
+      return pages;
+    }
+    if (d.count === 0) {
+      pages.push(wrPage('b', '<p class="wr-k">Ruhiger Monat</p><h2 class="wr-big">Nichts getrackt</h2><p class="wr-sub">Im ' + esc(wr.label) + ' hast du kein Getränk eingetragen.</p>'));
+      return pages;
+    }
+    pages.push(wrPage('b', '<p class="wr-k">Du hast getrackt</p><div class="wr-num" data-count="' + d.count + '">' + d.count + '</div>' +
+      '<p class="wr-sub">' + (d.count === 1 ? 'Getränk' : 'Getränke') + ' an ' + d.nights + (d.nights === 1 ? ' Abend' : ' Abenden') + '</p>' +
+      '<p class="wr-small">' + fmt(d.points) + ' Punkte aus Getränken</p>'));
+    pages.push(wrPage('c', '<p class="wr-k">Deine Top ' + d.top.length + '</p><ol class="wr-top5">' + d.top.map(function (t, i) {
+      return '<li><span class="wr-rk">' + (i + 1) + '</span><span class="wr-nm">' + esc(t.name) + '</span><span class="wr-ct">' + t.count + '×</span></li>';
+    }).join('') + '</ol>'));
+    var fc = d.favoriteCategory;
+    if (fc) {
+      var rest = d.categories.slice(1, 3);
+      pages.push(wrPage('d', '<p class="wr-k">Deine Sorte</p>' + ill(fc.key, 'wr-ill') + '<h2 class="wr-big">' + esc(fc.label) + '</h2>' +
+        '<p class="wr-sub">' + Math.round(fc.share * 100) + ' % deiner Getränke</p>' +
+        (rest.length ? '<ul class="wr-bars2">' + rest.map(function (c) {
+          return '<li><span>' + esc(c.label) + '</span><i style="width:' + Math.max(6, Math.round(c.share * 100)) + '%"></i><b>' + Math.round(c.share * 100) + ' %</b></li>';
+        }).join('') + '</ul>' : '')));
+    }
+    if (d.bestNight) {
+      pages.push(wrPage('e', '<p class="wr-k">Dein stärkster Abend</p><h2 class="wr-big">' + esc(shortDay(d.bestNight.day)) + '</h2>' +
+        '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + fmt(d.bestNight.points) + ' Punkte</p>'));
+    }
+    if (d.weekday) {
+      pages.push(wrPage('b2', '<p class="wr-k">Dein Rhythmus</p><h2 class="wr-big">' + esc(d.weekday.label) + '</h2>' +
+        '<p class="wr-sub">Dein Tag.' + (d.hour ? ' Die meisten Getränke gegen ' + d.hour.h + ' Uhr.' : '') + '</p>' +
+        (d.type ? '<p class="wr-pill">' + esc(d.type) + '</p>' : '')));
+    }
+    if (d.streakCount > 0) {
+      pages.push(wrPage('c2', '<p class="wr-k">Dein Tempo</p><div class="wr-num" data-count="' + d.streakCount + '">' + d.streakCount + '</div>' +
+        '<p class="wr-sub">' + (d.streakCount === 1 ? 'Getränk' : 'Getränke') + ' mit Streak-Bonus</p>'));
+    }
+    if (wr.rank) {
+      pages.push(wrPage('a2', '<p class="wr-k">Dein Platz</p><div class="wr-num" data-count="' + wr.rank.rank + '">' + wr.rank.rank + '</div>' +
+        '<p class="wr-sub">von ' + wr.rank.total + ' in ' + esc(wr.group) + '</p><p class="wr-small">' + fmt(wr.rank.points) + ' Punkte im ' + esc(wr.label) + '</p>'));
+    }
+    var share = wr.url
+      ? '<img class="wr-card" src="' + wr.url + '" alt="Deine Zusammenfassung">'
+      : '<p class="wr-sub">Karte wird erstellt…</p>';
+    pages.push(wrPage('c', '<p class="wr-k">Dein ' + esc(wr.label) + ' in Rounds</p>' + share +
+      '<div class="wr-actions"><button type="button" class="btn primary" data-action="wr-share"' + (wr.url ? '' : ' disabled') + '>' + (wr.canShare ? 'Teilen' : 'Speichern') + '</button>' +
+      '<button type="button" class="btn" data-action="wr-close">Schließen</button></div>' +
+      '<p class="wr-small">Die Karte zeigt nur dich: keine Namen anderer, keine Alkoholmenge.</p>'));
+    return pages;
+  }
+
+  function wrappedPageCount(wr) { return wrappedPages(wr).length; }
+
+  function wrappedView(wr) {
+    var pages = wrappedPages(wr);
+    var i = Math.max(0, Math.min(pages.length - 1, wr.i || 0));
+    var bars = pages.map(function (p, k) {
+      return '<span class="wr-seg' + (k < i ? ' done' : '') + (k === i ? ' now' : '') + '"><i></i></span>';
+    }).join('');
+    return '<div class="wr-shell" data-theme="' + pages[i].theme + '" role="dialog" aria-modal="true" aria-label="Dein ' + esc(wr.label) + '">' +
+      '<div class="wr-top"><div class="wr-bars">' + bars + '</div>' +
+      '<div class="wr-head"><span class="wr-brand">Rounds</span><button type="button" class="wr-x" data-action="wr-close" aria-label="Schließen">' + icon('x') + '</button></div></div>' +
+      '<div class="wr-stage" id="wr-stage">' + pages[i].html + '</div></div>';
   }
 
   function logSheetView(ls, ctx) {
@@ -752,6 +855,9 @@
     mapPopup: mapPopup,
     groupView: groupView,
     logSheetView: logSheetView,
+    wrappedView: wrappedView,
+    wrappedPageCount: wrappedPageCount,
+    wrappedBanner: wrappedBanner,
     counterSheetView: counterSheetView,
     logPreview: logPreview,
     logPhoto: logPhoto,

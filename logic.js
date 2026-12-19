@@ -522,7 +522,145 @@
     return { today: today, total: total, pointsToday: Math.round(pts * 10) / 10 };
   }
 
-  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+
+  /* Streak-Bonus (nur wenn der Admin ihn einschaltet): Je kürzer der Abstand zum vorigen Getränk,
+     desto größer der Aufschlag auf die Punkte des Getränks. Bis 20 Min. x1,3 | bis 45 Min. x1,2 |
+     bis 90 Min. x1,1 | darüber x1,0. Der Aufschlag wächst mit den Punkten: schnelle Spirituosen bringen
+     mehr Bonus als Bier. Getränke unter 1 Punkt lösen keinen Bonus aus und bekommen keinen.
+     Ganzzahl-Rechnung wie in SQL (streak_tenths). */
+  var STREAK_MIN_POINTS = 1;
+  var STREAK_WINDOW_S = 5400;
+
+  function streakTenths(gapSeconds) {
+    if (gapSeconds == null) return 10;
+    var s = Number(gapSeconds);
+    if (!isFinite(s)) return 10;
+    if (s <= 1200) return 13;
+    if (s <= 2700) return 12;
+    if (s <= 5400) return 11;
+    return 10;
+  }
+
+  function streakApply(raw, mt) {
+    return Math.floor((Math.round(raw * 10) * mt + 5) / 10) / 10;
+  }
+
+  /* Zeitpunkt (ms) des letzten eigenen Getränks, das als Vorgänger zählt (mindestens 1 Punkt). */
+  function lastDrinkMs(drinks, pending, uid) {
+    var best = null;
+    (drinks || []).forEach(function (d) {
+      if (!d || d.user_id !== uid || !(Number(d.points_raw) >= STREAK_MIN_POINTS)) return;
+      var t = new Date(d.created_at).getTime();
+      if (isFinite(t) && (best === null || t > best)) best = t;
+    });
+    (pending || []).forEach(function (p) {
+      if (!p || !p.drink || !p.takenAt) return;
+      var cat = categoryByKey(p.drink.category);
+      if (!cat) return;
+      if (pointsRaw(Number(p.drink.abv), Number(p.drink.volume_ml), cat.refMl, cat.key) < STREAK_MIN_POINTS) return;
+      var t = new Date(p.takenAt).getTime();
+      if (isFinite(t) && (best === null || t > best)) best = t;
+    });
+    return best;
+  }
+
+  /* Vorschau: welcher Faktor würde jetzt gelten? o = { on, lastMs, nowMs, rawPoints } */
+  function streakPreview(o) {
+    var none = { x: 1, mt: 10, gapMin: null };
+    if (!o || !o.on || o.lastMs == null || !(o.rawPoints >= STREAK_MIN_POINTS)) return none;
+    var gap = (o.nowMs - o.lastMs) / 1000;
+    if (!isFinite(gap) || gap < 0 || gap > STREAK_WINDOW_S) return none;
+    var mt = streakTenths(gap);
+    return { x: mt / 10, mt: mt, gapMin: Math.max(1, Math.round(gap / 60)) };
+  }
+
+  /* ---------- Monatsrückblick ---------- */
+  var MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  var WEEKDAY_NAMES = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  var WRAPPED_DAYS_AFTER = 7;
+
+  function monthWindow(now) {
+    var y = now.getFullYear(), m = now.getMonth();
+    var ny = m === 11 ? y + 1 : y, nm = m === 11 ? 0 : m + 1;
+    return { year: y, monthIndex: m, label: MONTH_NAMES[m], from: y + '-' + pad(m + 1) + '-01', to: ny + '-' + pad(nm + 1) + '-01' };
+  }
+
+  /* Der Rückblick gibt es nur am letzten Tag des Monats und in den 7 Tagen danach. */
+  function wrappedWindow(now) {
+    var d = now.getDate();
+    var last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    var w;
+    if (d === last) {
+      w = monthWindow(now);
+      var nxt = new Date(now.getFullYear(), now.getMonth() + 1, WRAPPED_DAYS_AFTER);
+      w.untilLabel = WRAPPED_DAYS_AFTER + '. ' + MONTH_NAMES[nxt.getMonth()];
+      return w;
+    }
+    if (d <= WRAPPED_DAYS_AFTER) {
+      w = monthWindow(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      w.untilLabel = WRAPPED_DAYS_AFTER + '. ' + MONTH_NAMES[now.getMonth()];
+      return w;
+    }
+    return null;
+  }
+
+  function parseDay(day) {
+    var p = String(day).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function nightOrder(h) { return h < 6 ? h + 24 : h; }
+
+  /* Eigene Getränke eines Monats (ohne angezweifelte) zu Zahlen für die Karten. */
+  function computeWrapped(drinks, memberCount) {
+    var valid = (drinks || []).filter(function (d) { return !isDisputed((d.drink_flags || []).length, memberCount || 1); });
+    var nights = {}, names = {}, cats = {}, hours = {}, wdays = {}, perNight = {};
+    var points = 0, streakCount = 0;
+    valid.forEach(function (d) {
+      var pts = Number(d.points) || 0;
+      points += pts;
+      if (Number(d.streak_x) > 1) streakCount++;
+      nights[d.party_day] = true;
+      var key = String(d.name || '').trim().toLowerCase();
+      if (key) { names[key] = names[key] || { name: String(d.name).trim(), count: 0 }; names[key].count++; }
+      cats[d.category] = (cats[d.category] || 0) + 1;
+      var h = new Date(d.created_at).getHours();
+      if (isFinite(h)) hours[h] = (hours[h] || 0) + 1;
+      var wd = parseDay(d.party_day).getDay();
+      wdays[wd] = (wdays[wd] || 0) + 1;
+      var n = perNight[d.party_day] || (perNight[d.party_day] = { day: d.party_day, count: 0, points: 0 });
+      n.count++; n.points += pts;
+    });
+    var top = Object.keys(names).map(function (k) { return names[k]; }).sort(function (a, b) {
+      return (b.count - a.count) || a.name.localeCompare(b.name, 'de');
+    }).slice(0, 5);
+    var categories = CATEGORIES.map(function (c) {
+      return { key: c.key, label: c.label, count: cats[c.key] || 0, share: valid.length ? (cats[c.key] || 0) / valid.length : 0 };
+    }).filter(function (c) { return c.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+    var bestNight = null;
+    Object.keys(perNight).sort().forEach(function (k) {
+      var n = perNight[k];
+      n.points = round1(n.points);
+      if (!bestNight || n.count > bestNight.count || (n.count === bestNight.count && n.points > bestNight.points)) bestNight = n;
+    });
+    var weekday = null;
+    [1, 2, 3, 4, 5, 6, 0].forEach(function (i) {
+      if (wdays[i] && (!weekday || wdays[i] > weekday.count)) weekday = { idx: i, label: WEEKDAY_NAMES[i], count: wdays[i] };
+    });
+    var hour = null;
+    Object.keys(hours).map(Number).sort(function (a, b) { return nightOrder(a) - nightOrder(b); }).forEach(function (h) {
+      if (!hour || hours[h] > hour.count) hour = { h: h, count: hours[h] };
+    });
+    var type = null;
+    if (hour) type = (hour.h >= 23 || hour.h < 6) ? 'Nachteule' : (hour.h >= 20 ? 'Abendmensch' : 'Früh dabei');
+    return {
+      count: valid.length, nights: Object.keys(nights).length, points: round1(points),
+      top: top, categories: categories, favoriteCategory: categories[0] || null,
+      bestNight: bestNight, weekday: weekday, hour: hour, type: type, streakCount: streakCount
+    };
+  }
+
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -670,6 +808,16 @@
     logFromRecent: logFromRecent,
     dayShift: dayShift,
     computeStats: computeStats,
+    STREAK_MIN_POINTS: STREAK_MIN_POINTS,
+    STREAK_WINDOW_S: STREAK_WINDOW_S,
+    streakTenths: streakTenths,
+    streakApply: streakApply,
+    lastDrinkMs: lastDrinkMs,
+    streakPreview: streakPreview,
+    MONTH_NAMES: MONTH_NAMES,
+    monthWindow: monthWindow,
+    wrappedWindow: wrappedWindow,
+    computeWrapped: computeWrapped,
     computeBadges: computeBadges,
     heimwegLevel: heimwegLevel,
     limitUrgency: limitUrgency,
