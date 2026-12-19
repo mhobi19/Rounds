@@ -17,12 +17,12 @@
   var DELETE_WINDOW_MIN = 60;
 
   var CATEGORIES = [
-    { key: 'bier', label: 'Bier', refMl: 500, sizes: [200, 330, 500, 1000], defaultSize: 500 },
-    { key: 'radler', label: 'Radler', refMl: 2500, sizes: [330, 500, 1000], defaultSize: 500 },
-    { key: 'wein', label: 'Wein', refMl: 200, sizes: [100, 200, 250], defaultSize: 200 },
-    { key: 'sekt', label: 'Sekt', refMl: 100, sizes: [100, 150], defaultSize: 100 },
-    { key: 'spirituose', label: 'Spirituose', refMl: 40, sizes: [20, 40], defaultSize: 40 },
-    { key: 'cocktail', label: 'Cocktail', refMl: 300, sizes: [200, 300, 400], defaultSize: 300 }
+    { key: 'bier', label: 'Bier', refMl: 500, maxMl: 1500, sizes: [200, 330, 500, 1000], defaultSize: 500 },
+    { key: 'radler', label: 'Radler', refMl: 2500, maxMl: 1500, sizes: [330, 500, 1000], defaultSize: 500 },
+    { key: 'wein', label: 'Wein', refMl: 200, maxMl: 500, sizes: [100, 200, 250], defaultSize: 200 },
+    { key: 'sekt', label: 'Sekt', refMl: 100, maxMl: 300, sizes: [100, 150], defaultSize: 100 },
+    { key: 'spirituose', label: 'Spirituose', refMl: 40, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'cocktail', label: 'Cocktail', refMl: 300, maxMl: 600, sizes: [200, 300, 400], defaultSize: 300 }
   ];
 
   var PRESETS = [
@@ -212,7 +212,21 @@
     if (Math.abs(abv * 10 - Math.round(abv * 10)) > 1e-9) return 'Alkoholgehalt: höchstens eine Nachkommastelle.';
     var ml = Number(d.volumeMl);
     if (!isFinite(ml) || ml < 10 || ml > 2000 || Math.round(ml) !== ml) return 'Menge: 10 bis 2000 ml.';
+    var tooBig = volumeTooBigMessage(d.category, ml);
+    if (tooBig) return tooBig;
     return null;
+  }
+
+  function maxVolumeMl(cat) {
+    var c = categoryByKey(cat);
+    return c && c.maxMl ? c.maxMl : 2000;
+  }
+
+  function volumeTooBigMessage(cat, ml) {
+    var c = categoryByKey(cat);
+    if (!c || !isFinite(Number(ml)) || Number(ml) <= maxVolumeMl(cat)) return null;
+    if (cat === 'spirituose') return 'Spirituose: höchstens 10 cl. Mischgetränke wie Vodka-Sprite oder Gin Tonic bitte als Cocktail eintragen.';
+    return c.label + ': höchstens ' + maxVolumeMl(cat) + ' ml pro Eintrag.';
   }
 
   function normalizeInviteCode(s) {
@@ -660,7 +674,7 @@
     };
   }
 
-  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -808,6 +822,8 @@
     logFromRecent: logFromRecent,
     dayShift: dayShift,
     computeStats: computeStats,
+    maxVolumeMl: maxVolumeMl,
+    volumeTooBigMessage: volumeTooBigMessage,
     STREAK_MIN_POINTS: STREAK_MIN_POINTS,
     STREAK_WINDOW_S: STREAK_WINDOW_S,
     streakTenths: streakTenths,

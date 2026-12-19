@@ -660,7 +660,11 @@
   function logPhoto(ls) {
     if (ls.previewUrl) {
       return '<div class="shot-wrap"><img class="shot" src="' + esc(ls.previewUrl) + '" alt="Dein Foto">' +
-        '<button type="button" class="btn small" data-action="open-camera">Neu aufnehmen</button></div>';
+        '<div class="shot-btns">' +
+          '<button type="button" class="btn small" data-action="open-camera">Neu aufnehmen</button>' +
+          '<button type="button" class="btn small" data-action="add-selfie">' + icon('selfie') + (ls.selfieBlob ? 'Selfie neu' : 'Selfie dazu') + '</button>' +
+          (ls.selfieBlob ? '<button type="button" class="btn small" data-action="remove-selfie">Selfie weg</button>' : '') +
+        '</div></div>';
     }
     return '<button type="button" class="photo-btn" data-action="open-camera">' + icon('camera') + '<span>Foto vom Getränk aufnehmen</span><small>Pflicht. Nur so zählt es.</small></button>';
   }
@@ -806,6 +810,7 @@
         '<label>Art<select id="log-cat">' + Logic.CATEGORIES.map(function (c) {
           return '<option value="' + c.key + '"' + (c.key === ls.category ? ' selected' : '') + '>' + esc(c.label) + ' (Bezug ' + esc(Logic.describeSize(c.refMl)) + ')</option>';
         }).join('') + '</select></label>' +
+        '<p class="tiny muted art-hint">Spirituose nur pur, 2 bis 10 cl. Mischgetränke wie Vodka-Sprite oder Gin Tonic als Cocktail eintragen.</p>' +
       '</div>';
     } else {
       body = '<div class="chips">' + Logic.presetsOf(cat.key).map(function (p) {
@@ -834,6 +839,73 @@
       '</div>';
   }
 
+
+  /* ---------- Chat ---------- */
+  function chatDay(iso, now) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var key = function (x) { return x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate(); };
+    var n = now || new Date();
+    var y = new Date(n.getTime() - 86400000);
+    if (key(d) === key(n)) return 'Heute';
+    if (key(d) === key(y)) return 'Gestern';
+    var p2 = function (v) { return v < 10 ? '0' + v : '' + v; };
+    return ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'][d.getDay()] + ' ' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.';
+  }
+
+  function chatListView(cv) {
+    if (!cv.loaded) return '<p class="chat-note">Lädt…</p>';
+    var out = '';
+    if (cv.error) out += '<p class="msg chat-err" role="alert">' + esc(cv.error) + '</p>';
+    if (!cv.msgs.length) {
+      if (cv.error) return out;
+      return '<div class="chat-empty"><span class="chat-empty-ic">' + icon('chat') + '</span><b>Noch nichts geschrieben</b><small>Schreib die erste Nachricht an die Runde.</small></div>';
+    }
+    if (cv.hasMore) out += '<p class="chat-note">Angezeigt werden die letzten ' + cv.limit + ' Nachrichten.</p>';
+    var lastDay = '', prev = null;
+    cv.msgs.forEach(function (m, i) {
+      var day = chatDay(m.created_at, cv.now);
+      if (day !== lastDay) { out += '<div class="chat-day"><span>' + esc(day) + '</span></div>'; lastDay = day; prev = null; }
+      var next = cv.msgs[i + 1];
+      var t = new Date(m.created_at).getTime();
+      var mine = m.user_id === cv.uid;
+      var cont = !!prev && prev.user_id === m.user_id && (t - new Date(prev.created_at).getTime()) < 300000;
+      var runEnd = !next || next.user_id !== m.user_id || (new Date(next.created_at).getTime() - t) >= 300000 || chatDay(next.created_at, cv.now) !== day;
+      var name = cv.names[m.user_id] || 'Jemand';
+      var sel = cv.sel === m.id;
+      var canDel = mine || cv.admin;
+      var cls = 'cm ' + (mine ? 'me' : 'ot') + (cont ? ' cont' : '') + (m.status ? ' ' + m.status : '');
+      var lead = '';
+      if (!mine) lead = cont ? '<span class="av-sp"></span>' : '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(name)) + '</span>';
+      var meta = '';
+      if (m.status === 'sending') meta = '<span class="cm-meta">Wird gesendet…</span>';
+      else if (m.status === 'failed') meta = '<span class="cm-meta">' + esc(m.err || 'Nicht gesendet.') + '</span>';
+      else if (runEnd || sel) meta = '<span class="cm-meta">' + esc(Logic.clock(m.created_at)) + ' Uhr</span>';
+      var act = '';
+      if (m.status === 'failed') {
+        act = '<div class="cm-act"><button type="button" data-action="chat-retry" data-id="' + esc(m.id) + '">Nochmal senden</button><button type="button" class="danger" data-action="chat-delete" data-id="' + esc(m.id) + '">Verwerfen</button></div>';
+      } else if (sel && canDel && !m.status) {
+        act = '<div class="cm-act"><button type="button" class="danger" data-action="chat-delete" data-id="' + esc(m.id) + '">Löschen</button></div>';
+      }
+      out += '<div class="' + cls + '">' + lead + '<div class="cm-col">' +
+        (!mine && !cont ? '<span class="cm-name" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(name) + '</span>' : '') +
+        '<div class="cm-bub" data-action="chat-select" data-id="' + esc(m.id) + '">' + esc(m.body) + '</div>' +
+        meta + act + '</div></div>';
+      prev = m;
+    });
+    return out;
+  }
+
+  function chatSheetView(cv) {
+    return '<div class="sheet-card chat-card" role="dialog" aria-modal="true" aria-label="Chat">' +
+      '<header class="sheet-head"><h2>Chat<span class="chat-grp">' + esc(cv.group) + '</span></h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="chat-list" id="chat-list">' + chatListView(cv) + '</div>' +
+      '<div class="chat-compose"><textarea id="chat-input" rows="1" maxlength="500" placeholder="Nachricht schreiben" enterkeyhint="send" aria-label="Nachricht"></textarea>' +
+        '<button type="button" class="btn primary chat-send" data-action="chat-send" aria-label="Senden">' + icon('send') + '</button></div>' +
+      '<p class="tiny muted chat-foot"><span>Nicht verschlüsselt. Der Admin kann Nachrichten löschen.</span><span id="chat-count"></span></p>' +
+    '</div>';
+  }
+
   return {
     icon: icon,
     ill: ill,
@@ -855,6 +927,9 @@
     mapPopup: mapPopup,
     groupView: groupView,
     logSheetView: logSheetView,
+    chatSheetView: chatSheetView,
+    chatListView: chatListView,
+    chatDay: chatDay,
     wrappedView: wrappedView,
     wrappedPageCount: wrappedPageCount,
     wrappedBanner: wrappedBanner,

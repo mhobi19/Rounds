@@ -20,7 +20,7 @@
     tab: 'rank', period: 'heute', mapPeriod: 'woche',
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
-    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, wr: null
+    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, wr: null, chat: null, unread: 0
   };
   var CACHE_KEY = 'runde_cache';
   var flushing = false;
@@ -80,7 +80,7 @@
     return navigator.permissions.query({ name: name }).then(function (r) { return r.state; }, function () { return 'unknown'; });
   }
   var map = null, mapEl = null, markerLayer = null, mapFitted = false;
-  var cam = { stream: null };
+  var cam = { stream: null, mode: 'drink' };
   var toastTimer = null;
 
   function $(id) { return document.getElementById(id); }
@@ -801,6 +801,8 @@
     state.statsDrinks = null; state.statsError = null;
     state.galDrinks = null; state.galDay = null; state.galError = null;
     state.today = { points: 0, grams: 0, count: 0 };
+    if (state.chat) closeSheet();
+    state.unread = 0;
     renderGroupSelect();
     render(false);
     await refreshGroupData(false);
@@ -835,6 +837,7 @@
       state.today = Logic.usageToday(res[4].data || [], state.uid, day);
       state.now = now;
       render(!!soft);
+      checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
       if (state.rankMode === 'stats' && !soft) loadStats();
       if (state.tab === 'feed' && state.feedMode === 'gallery' && !soft) loadGallery();
     } catch (e) {
@@ -1041,6 +1044,7 @@
     var view = $('view');
     refreshInstall();
     updateNav();
+    updateChatBadge();
     if (!state.group) {
       leaveMap();
       view.classList.remove('flush');
@@ -1420,6 +1424,7 @@
   }
 
   function closeSheet() {
+    stopChat();
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
     state.log = null;
     state.cs = null;
@@ -1493,17 +1498,260 @@
     renderSheet();
   }
 
+  /* ---------- Chat ---------- */
+  var CHAT_PREFIX = 'runde_chat_';
+  var CHAT_POLL_MS = 5000, CHAT_LIMIT = 100, UNREAD_POLL_MS = 45000;
+  var chatTimer = null, chatLoading = false, chatErrLogged = false;
+
+  function chatReadKey(gid) { return CHAT_PREFIX + state.uid + '_' + gid; }
+
+  function chatLastRead(gid) {
+    try { return Number(localStorage.getItem(chatReadKey(gid))) || 0; }
+    catch (e) { logError('Chat: gelesen lesen', e); return 0; }
+  }
+
+  function chatMarkRead(gid, iso) {
+    var ms = new Date(iso).getTime();
+    if (!isFinite(ms)) return;
+    try {
+      if (ms + 1 > chatLastRead(gid)) localStorage.setItem(chatReadKey(gid), String(ms + 1));
+    } catch (e) { logError('Chat: gelesen speichern', e); }
+  }
+
+  function chatTableMissing(e) {
+    var m = String((e && e.message) || '') + ' ' + String((e && e.code) || '');
+    return /PGRST205|PGRST202|42P01|schema cache|could not find the (table|function)|relation .*messages/i.test(m);
+  }
+
+  function updateChatBadge() {
+    var b = document.querySelector('.chat-btn');
+    if (!b) return;
+    b.hidden = !state.group;
+    var dot = b.querySelector('.unread');
+    var n = state.unread || 0;
+    if (dot) dot.hidden = n <= 0;
+    b.setAttribute('aria-label', n > 0 ? 'Chat, ' + n + (n === 1 ? ' neue Nachricht' : ' neue Nachrichten') : 'Chat');
+  }
+
+  async function checkUnread() {
+    if (!sb || !state.session || !state.group || state.offline || navigator.onLine === false || state.chat) return;
+    var gid = state.group.id;
+    var since = chatLastRead(gid);
+    var q = sb.from('messages').select('id', { count: 'exact', head: true }).eq('group_id', gid).neq('user_id', state.uid);
+    if (since) q = q.gt('created_at', new Date(since).toISOString());
+    var r = await q;
+    if (!state.group || state.group.id !== gid || state.chat) return;
+    if (r.error) {
+      if (!chatErrLogged) { chatErrLogged = true; logError('Chat: ungelesen zählen', r.error); }
+      state.unread = 0;
+    } else {
+      state.unread = r.count || 0;
+    }
+    updateChatBadge();
+  }
+
+  function chatViewData() {
+    var c = state.chat;
+    var names = {}, admin = false;
+    (state.members || []).forEach(function (m) {
+      names[m.user_id] = m.profiles && m.profiles.display_name ? m.profiles.display_name : 'Jemand';
+      if (m.user_id === state.uid && m.role === 'admin') admin = true;
+    });
+    return {
+      group: state.group ? state.group.name : '', uid: state.uid, admin: admin, names: names, now: new Date(),
+      msgs: c.msgs, loaded: c.loaded, error: c.error, hasMore: c.hasMore, limit: CHAT_LIMIT, sel: c.sel
+    };
+  }
+
+  function renderChatList(forceBottom) {
+    var c = state.chat;
+    var el = $('chat-list');
+    if (!c || !el) return;
+    var nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    var top = el.scrollTop;
+    el.innerHTML = Views.chatListView(chatViewData());
+    el.scrollTop = (forceBottom || nearBottom) ? el.scrollHeight : top;
+  }
+
+  function fitChat() {
+    var s = $('sheet'), vv = window.visualViewport;
+    if (!s || !state.chat || !vv) return;
+    s.style.top = vv.offsetTop + 'px';
+    s.style.height = vv.height + 'px';
+    s.style.bottom = 'auto';
+    var el = $('chat-list');
+    if (el && vv.height < window.innerHeight - 100) el.scrollTop = el.scrollHeight;
+  }
+
+  function bindChatViewport(on) {
+    var vv = window.visualViewport;
+    var s = $('sheet');
+    if (vv) {
+      vv.removeEventListener('resize', fitChat);
+      vv.removeEventListener('scroll', fitChat);
+      if (on) { vv.addEventListener('resize', fitChat); vv.addEventListener('scroll', fitChat); fitChat(); }
+    }
+    if (!on && s) { s.style.top = ''; s.style.height = ''; s.style.bottom = ''; s.classList.remove('chat-sheet'); }
+  }
+
+  function stopChat() {
+    if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+    if (!state.chat) return;
+    var c = state.chat;
+    var last = null;
+    c.msgs.forEach(function (m) { if (!m.status && m.user_id !== state.uid) last = m.created_at; });
+    if (last) chatMarkRead(c.gid, last);
+    state.chat = null;
+    state.unread = 0;
+    bindChatViewport(false);
+    updateChatBadge();
+  }
+
+  async function loadChat() {
+    var c = state.chat;
+    if (!c || chatLoading) return;
+    if (!sb || state.offline || navigator.onLine === false) {
+      if (!c.loaded) { c.loaded = true; c.error = 'Kein Netz. Der Chat braucht eine Verbindung.'; renderChatList(true); }
+      return;
+    }
+    chatLoading = true;
+    try {
+      var r = await sb.from('messages').select('id,user_id,body,created_at').eq('group_id', c.gid)
+        .order('created_at', { ascending: false }).limit(CHAT_LIMIT);
+      if (state.chat !== c) return;
+      if (r.error) throw r.error;
+      var rows = r.data || [];
+      var server = rows.slice().reverse();
+      var ids = {};
+      server.forEach(function (m) { ids[m.id] = true; });
+      var local = c.msgs.filter(function (m) { return m.status && !ids[m.id]; });
+      var sig = server.map(function (m) { return m.id; }).join(',') + '|' + local.map(function (m) { return m.id + m.status; }).join(',') + '|' + (c.error || '') + '|' + c.sel;
+      var first = !c.loaded;
+      c.hasMore = rows.length >= CHAT_LIMIT;
+      c.msgs = server.concat(local);
+      c.error = null;
+      c.loaded = true;
+      var last = null;
+      server.forEach(function (m) { if (m.user_id !== state.uid) last = m.created_at; });
+      if (last) chatMarkRead(c.gid, last);
+      if (first || sig !== c.sig) renderChatList(first);
+      c.sig = sig;
+    } catch (e) {
+      if (state.chat !== c) return;
+      c.loaded = true;
+      c.error = chatTableMissing(e)
+        ? 'Der Chat braucht das Datenbank-Update (migration_paket17.sql im Supabase SQL-Editor ausführen).'
+        : humanError(e);
+      if (!chatErrLogged) { chatErrLogged = true; logError('Chat laden', e); }
+      renderChatList(true);
+    } finally {
+      chatLoading = false;
+    }
+  }
+
+  async function openChat() {
+    if (!state.group) { toast('Erst eine Gruppe erstellen oder beitreten.'); return; }
+    var gid = state.group.id;
+    closeSheet();
+    state.chat = { gid: gid, msgs: [], loaded: false, error: null, sel: null, hasMore: false, sig: '' };
+    state.unread = 0;
+    updateChatBadge();
+    var s = $('sheet');
+    s.classList.add('chat-sheet');
+    s.innerHTML = Views.chatSheetView(chatViewData());
+    showSheet(s);
+    document.body.style.overflow = 'hidden';
+    bindChatViewport(true);
+    await loadChat();
+    if (!state.chat || state.chat.gid !== gid) return;
+    if (chatTimer) clearInterval(chatTimer);
+    chatTimer = setInterval(function () { if (!document.hidden) loadChat(); }, CHAT_POLL_MS);
+  }
+
+  async function deliverChat(c, m) {
+    m.status = 'sending';
+    m.err = null;
+    if (state.chat === c) renderChatList(true);
+    try {
+      var r = await sb.rpc('send_message', { p_group: c.gid, p_body: m.body, p_id: m.id });
+      if (r.error) throw r.error;
+      if (r.data && r.data.created_at) m.created_at = r.data.created_at;
+      delete m.status;
+    } catch (e) {
+      logError('Chat senden', e);
+      m.status = 'failed';
+      m.err = (Logic.isNetworkError(e) ? 'Kein Netz.' : humanError(e)) + ' Zum Wiederholen unten tippen.';
+    }
+    if (state.chat === c) renderChatList(true);
+  }
+
+  function sendChat() {
+    var c = state.chat, inp = $('chat-input');
+    if (!c || !inp) return;
+    var text = inp.value.trim();
+    if (!text) return;
+    var m = { id: uuid(), user_id: state.uid, body: text, created_at: new Date().toISOString(), status: 'sending' };
+    c.msgs.push(m);
+    inp.value = '';
+    chatFieldChanged();
+    inp.focus();
+    return deliverChat(c, m);
+  }
+
+  function chatFieldChanged() {
+    var inp = $('chat-input');
+    if (!inp) return;
+    inp.style.height = 'auto';
+    inp.style.height = Math.min(inp.scrollHeight, 120) + 'px';
+    var n = inp.value.length, el = $('chat-count');
+    if (el) el.textContent = n >= 400 ? n + ' / 500' : '';
+  }
+
+  function chatFind(id) {
+    var c = state.chat;
+    if (!c) return null;
+    for (var i = 0; i < c.msgs.length; i++) if (c.msgs[i].id === id) return c.msgs[i];
+    return null;
+  }
+
+  async function deleteChat(id) {
+    var c = state.chat, m = chatFind(id);
+    if (!c || !m) return;
+    if (m.status === 'failed' || m.status === 'sending') {
+      c.msgs = c.msgs.filter(function (x) { return x.id !== id; });
+      c.sel = null;
+      renderChatList(false);
+      return;
+    }
+    if (!window.confirm('Diese Nachricht für alle löschen?')) return;
+    var r = await sb.rpc('delete_message', { p_id: id });
+    if (r.error) throw r.error;
+    if (state.chat !== c) return;
+    c.msgs = c.msgs.filter(function (x) { return x.id !== id; });
+    c.sel = null;
+    renderChatList(false);
+  }
+
   /* ---------- Kamera ---------- */
-  async function openCamera() {
-    if (state.prefs.camera === 'system') { $('file-fallback').click(); return; }
+  function openCamera() { return startCamera('drink'); }
+  function openSelfie() { return startCamera('selfie'); }
+
+  function fallbackInput() {
+    return $(cam.mode === 'selfie' ? 'selfie-file' : 'file-fallback');
+  }
+
+  async function startCamera(mode) {
+    cam.mode = mode;
+    if (state.prefs.camera === 'system') { fallbackInput().click(); return; }
     var perm = await permState('camera');
     if (perm === 'denied') {
       toast('Kamera im Browser gesperrt. Es wird die Systemkamera genutzt.');
-      $('file-fallback').click();
+      fallbackInput().click();
       return;
     }
     var overlay = $('camera'), video = $('cam-video'), msg = $('cam-msg');
     msg.hidden = true;
+    overlay.classList.toggle('selfie', mode === 'selfie');
     overlay.hidden = false;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       msg.textContent = 'Live-Kamera nicht verfügbar. Tippe unten links auf „Systemkamera nutzen“.';
@@ -1512,7 +1760,7 @@
     }
     try {
       cam.stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        video: { facingMode: { ideal: mode === 'selfie' ? 'user' : 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
         audio: false
       });
       video.srcObject = cam.stream;
@@ -1524,7 +1772,7 @@
         savePrefs();
         overlay.hidden = true;
         toast('Live-Kamera abgelehnt. Ab jetzt Systemkamera, ohne erneute Abfrage. Änderbar unter Gruppe.');
-        $('file-fallback').click();
+        fallbackInput().click();
         return;
       }
       msg.textContent = 'Kamera nicht verfügbar. Tippe unten links auf „Systemkamera nutzen“.';
@@ -1544,6 +1792,7 @@
   function closeCameraOverlay() {
     stopCamera();
     $('camera').hidden = true;
+    $('camera').classList.remove('selfie');
   }
 
   function stamp(ctx, w, h) {
@@ -1576,6 +1825,13 @@
   function capture() {
     var v = $('cam-video');
     if (!v.videoWidth) { toast('Kamera ist noch nicht bereit.'); return; }
+    if (cam.mode === 'selfie') {
+      drawPlain(v, v.videoWidth, v.videoHeight, 960).then(setSelfie).catch(function (e) {
+        logError('Selfie aufnehmen', e);
+        toast(humanError(e), 'bad');
+      });
+      return;
+    }
     drawToBlob(v, v.videoWidth, v.videoHeight).then(setPhoto).catch(function (e) {
       logError('Foto aufnehmen', e);
       toast(humanError(e), 'bad');
@@ -1592,7 +1848,7 @@
     });
   }
 
-  async function fileToBlob(file) {
+  async function fileToSource(file) {
     var src = null;
     if (window.createImageBitmap) {
       try {
@@ -1601,7 +1857,69 @@
       } catch (e) { logError('createImageBitmap', e); }
     }
     if (!src) src = await loadImage(file);
+    return src;
+  }
+
+  async function fileToBlob(file) {
+    var src = await fileToSource(file);
     return drawToBlob(src.src, src.w, src.h);
+  }
+
+  function drawPlain(src, w, h, max) {
+    var scale = Math.min(1, max / Math.max(w, h));
+    var cw = Math.round(w * scale), ch = Math.round(h * scale);
+    var c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    c.getContext('2d').drawImage(src, 0, 0, cw, ch);
+    return new Promise(function (resolve, reject) {
+      c.toBlob(function (b) { b ? resolve(b) : reject(new Error('Foto konnte nicht erstellt werden.')); }, 'image/jpeg', 0.8);
+    });
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  async function composeDouble(drinkBlob, selfieBlob) {
+    var a = await fileToSource(drinkBlob);
+    var b = await fileToSource(selfieBlob);
+    var c = document.createElement('canvas');
+    c.width = a.w; c.height = a.h;
+    var ctx = c.getContext('2d');
+    ctx.drawImage(a.src, 0, 0, a.w, a.h);
+    var ih = Math.round(Math.min(a.w, a.h) * 0.42);
+    var iw = Math.round(ih * 0.75);
+    var m = Math.round(Math.min(a.w, a.h) * 0.035);
+    var r = Math.round(ih * 0.12);
+    var sr = iw / ih;
+    var sw = b.w, sh = b.h;
+    if (sw / sh > sr) sw = Math.round(sh * sr); else sh = Math.round(sw / sr);
+    var sx = Math.round((b.w - sw) / 2), sy = Math.round((b.h - sh) / 2);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.45)';
+    ctx.shadowBlur = Math.round(m * 0.8);
+    roundRectPath(ctx, m, m, iw, ih, r);
+    ctx.fillStyle = '#000';
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    roundRectPath(ctx, m, m, iw, ih, r);
+    ctx.clip();
+    ctx.drawImage(b.src, sx, sy, sw, sh, m, m, iw, ih);
+    ctx.restore();
+    roundRectPath(ctx, m, m, iw, ih, r);
+    ctx.lineWidth = Math.max(3, Math.round(ih * 0.025));
+    ctx.strokeStyle = 'rgba(255,255,255,.92)';
+    ctx.stroke();
+    return new Promise(function (resolve, reject) {
+      c.toBlob(function (out) { out ? resolve(out) : reject(new Error('Foto konnte nicht erstellt werden.')); }, 'image/jpeg', 0.72);
+    });
   }
 
   async function handleFile(file) {
@@ -1614,9 +1932,7 @@
     }
   }
 
-  function setPhoto(blob) {
-    var ls = state.log;
-    if (!ls) return;
+  function showPhoto(ls, blob) {
     if (ls.previewUrl) URL.revokeObjectURL(ls.previewUrl);
     ls.blob = blob;
     ls.previewUrl = URL.createObjectURL(blob);
@@ -1624,6 +1940,47 @@
     var el = $('log-photo');
     if (el) el.innerHTML = Views.logPhoto(ls);
     updateSaveBtn();
+  }
+
+  function setPhoto(blob) {
+    var ls = state.log;
+    if (!ls) return;
+    ls.drinkBlob = blob;
+    ls.selfieBlob = null;
+    showPhoto(ls, blob);
+  }
+
+  async function setSelfie(blob) {
+    var ls = state.log;
+    if (!ls || !ls.drinkBlob) return;
+    try {
+      var out = await composeDouble(ls.drinkBlob, blob);
+      if (state.log !== ls) return;
+      ls.selfieBlob = blob;
+      showPhoto(ls, out);
+    } catch (e) {
+      logError('Doppelfoto', e);
+      closeCameraOverlay();
+      toast('Selfie konnte nicht eingefügt werden. Das Getränkefoto bleibt.', 'bad');
+    }
+  }
+
+  async function handleSelfieFile(file) {
+    if (!file || !state.log) return;
+    try {
+      var src = await fileToSource(file);
+      await setSelfie(await drawPlain(src.src, src.w, src.h, 960));
+    } catch (e) {
+      logError('Selfie-Datei', e);
+      toast(humanError(e), 'bad');
+    }
+  }
+
+  function removeSelfie() {
+    var ls = state.log;
+    if (!ls || !ls.drinkBlob) return;
+    ls.selfieBlob = null;
+    showPhoto(ls, ls.drinkBlob);
   }
 
 
@@ -2349,6 +2706,7 @@
     } catch (e) { logError('Warteschlange nach Kontolöschung leeren', e); }
     try {
       ['runde_group', RECENT_KEY + uid, HEIMWEG_KEY, CQ_PREFIX + uid].forEach(function (k) { localStorage.removeItem(k); });
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(CHAT_PREFIX + uid + '_') === 0) localStorage.removeItem(k); });
     } catch (e) { logError('Gerätedaten nach Kontolöschung löschen', e); }
     clearCache();
   }
@@ -2481,7 +2839,22 @@
     'open-camera': openCamera,
     'cam-capture': capture,
     'cam-close': closeCameraOverlay,
-    'cam-file': function () { $('file-fallback').click(); },
+    'cam-file': function () { fallbackInput().click(); },
+    'open-chat': openChat,
+    'chat-send': sendChat,
+    'chat-select': function (t) {
+      var c = state.chat; if (!c) return;
+      var id = t.getAttribute('data-id');
+      c.sel = c.sel === id ? null : id;
+      renderChatList(false);
+    },
+    'chat-retry': function (t) {
+      var c = state.chat, m = c && chatFind(t.getAttribute('data-id'));
+      if (m && m.status === 'failed') return deliverChat(c, m);
+    },
+    'chat-delete': function (t) { return deleteChat(t.getAttribute('data-id')); },
+    'add-selfie': openSelfie,
+    'remove-selfie': removeSelfie,
     'save-drink': saveDrink,
     'zoom': function (t) {
       var c = photoCache[t.getAttribute('data-path')];
@@ -2778,6 +3151,14 @@
       updateLogUI();
     }
     document.addEventListener('input', onLogField);
+    document.addEventListener('input', function (e) { if (e.target && e.target.id === 'chat-input') chatFieldChanged(); });
+    document.addEventListener('keydown', function (e) {
+      if (!e.target || e.target.id !== 'chat-input' || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+      e.preventDefault();
+      sendChat();
+    });
+    setInterval(function () { if (!document.hidden) checkUnread().catch(function (e) { logError('Chat: ungelesen', e); }); }, UNREAD_POLL_MS);
     document.addEventListener('change', function (e) {
       if (e.target.id === 'group-select') { setGroup(e.target.value); return; }
       if (e.target.getAttribute && e.target.getAttribute('data-pref')) {
@@ -2797,6 +3178,12 @@
         var f = e.target.files && e.target.files[0];
         e.target.value = '';
         handleFile(f);
+        return;
+      }
+      if (e.target.id === 'selfie-file') {
+        var sf = e.target.files && e.target.files[0];
+        e.target.value = '';
+        handleSelfieFile(sf);
         return;
       }
       onLogField(e);
