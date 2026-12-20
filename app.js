@@ -150,7 +150,7 @@
   /* ---------- Start ---------- */
   var lastCsp = null;
   document.addEventListener('securitypolicyviolation', function (e) {
-    lastCsp = { uri: String(e.blockedURI || ''), dir: String(e.violatedDirective || ''), t: Date.now() };
+    lastCsp = { uri: String(e.blockedURI || ''), dir: String(e.violatedDirective || ''), pol: ((String(e.originalPolicy || '').match(/script-src[^;]*/) || [''])[0]).slice(0, 160), t: Date.now() };
     logError('Von der Sicherheitsregel blockiert', new Error(e.blockedURI + ' (' + e.violatedDirective + ')'));
   });
 
@@ -1909,10 +1909,13 @@
   }
 
   function songFailText(first, second) {
-    var recent = lastCsp && Date.now() - lastCsp.t < 15000 && /itunes/.test(lastCsp.uri) ? lastCsp : null;
-    if (recent) return 'Die Suche wird von der App-Sicherheitsregel blockiert (' + recent.dir + '). App ganz schließen und neu öffnen, dann nochmal.';
     var m = function (e) { return e && e.name === 'AbortError' ? 'Zeitüberschreitung' : String((e && e.message) || e || 'unbekannt').slice(0, 60); };
-    return 'Die Suche ist gerade nicht erreichbar (' + m(first) + (second ? ' / ' + m(second) : '') + ').';
+    var recent = lastCsp && Date.now() - lastCsp.t < 15000 ? lastCsp : null;
+    var tech = 'Technik: ' + m(first) + (second ? ' / ' + m(second) : '') + (recent ? ' / ' + recent.dir + ' ' + recent.uri.slice(0, 60) + ' / ' + recent.pol : '');
+    var head = recent && /itunes/.test(recent.uri)
+      ? 'Die Suche wird von der App-Sicherheitsregel blockiert. App ganz schließen und neu öffnen, dann nochmal.'
+      : 'Die Suche ist gerade nicht erreichbar.';
+    return head + ' ' + tech;
   }
 
   async function itunesRequest(term) {
