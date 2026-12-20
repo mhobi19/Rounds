@@ -13,28 +13,37 @@
   'use strict';
 
   var TWO_PI = Math.PI * 2;
-  var TILT = 8;
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
-  /* ---------- Flaschenform (Höhe = 1, y von oben nach unten, x um die Mitte) ---------- */
+  /* ---------- Flaschenform (Vorlage: Euro-Bierflasche, Höhe = 1, y von oben nach unten) ---------- */
+  var HW = [0.057, 0.065, 0.058, 0.063, 0.057, 0.058, 0.061, 0.066, 0.072, 0.08, 0.088, 0.096, 0.105, 0.113, 0.121, 0.129, 0.137, 0.145, 0.15, 0.154,
+    0.155, 0.155, 0.154, 0.152, 0.151, 0.151, 0.151, 0.15, 0.15, 0.149, 0.149, 0.149, 0.149, 0.149, 0.148, 0.148, 0.148, 0.148, 0.148, 0.148,
+    0.148, 0.147, 0.147, 0.148, 0.149, 0.149, 0.146, 0.143, 0.133, 0.111];
+
   function bottleHalfWidth(y) {
     if (y < 0 || y > 1) return 0;
-    if (y <= 0.05) return 0.09;
-    if (y <= 0.4) return 0.062;
-    if (y <= 0.58) return 0.062 + (0.165 - 0.062) * smooth((y - 0.4) / 0.18);
-    if (y <= 0.94) return 0.165;
-    return 0.165 * Math.sqrt(Math.max(0, 1 - Math.pow((y - 0.94) / 0.06, 2)));
+    var n = HW.length;
+    if (y > 0.99) return HW[n - 1] * Math.sqrt(Math.max(0, 1 - Math.pow((y - 0.99) / 0.01, 2)));
+    var f = y * n - 0.5;
+    var i = Math.floor(f);
+    if (i < 0) return HW[0] + (y < 0.012 ? 0.012 : 0);
+    var t = f - i;
+    return HW[i] * (1 - t) + HW[Math.min(n - 1, i + 1)] * t;
   }
 
   function bottleIntensity(x, y) {
     var hw = bottleHalfWidth(y);
     var ax = Math.abs(x);
     if (hw <= 0 || ax > hw) return 0;
-    if (y <= 0.05) return 1;
-    if (hw - ax < 0.03) return 1;
-    if (y >= 0.66 && y <= 0.86) return 0.16;
+    if (y <= 0.045) return 1;
+    if (hw - ax < 0.022) return 1;
+    if (y >= 0.19 && y <= 0.39) {
+      var half = y <= 0.3 ? hw : hw * (0.39 - y) / 0.09;
+      if (ax <= half) return 0.16;
+    }
+    if (y >= 0.51 && y <= 0.875) return 0.16;
     return 0.5;
   }
 
@@ -43,7 +52,7 @@
     var rows = Math.max(1, Math.floor(H / gap));
     var ox = (W - (cols - 1) * gap) / 2;
     var oy = (H - (rows - 1) * gap) / 2;
-    var hb = H * 0.92;
+    var hb = H * 0.94;
     var a = -(tilt || 0) * Math.PI / 180;
     var ca = Math.cos(a), sa = Math.sin(a);
     var dots = [];
@@ -53,7 +62,11 @@
         var dx = hx - W / 2, dy = hy - H / 2;
         var lx = (dx * ca - dy * sa) / hb;
         var ly = (dx * sa + dy * ca) / hb + 0.5;
-        dots.push({ hx: hx, hy: hy, lit: bottleIntensity(lx, ly) });
+        var lit = bottleIntensity(lx, ly);
+        var nx = dx / (W / 2), ny = dy / (H / 2);
+        var fade = 1 - smooth((Math.sqrt(nx * nx + ny * ny) - 0.5) / 0.55);
+        if (lit <= 0 && fade < 0.03) continue;
+        dots.push({ hx: hx, hy: hy, lit: lit, fade: fade });
       }
     }
     return { cols: cols, rows: rows, dots: dots };
@@ -80,6 +93,16 @@
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     return { W: W, H: H, dpr: dpr };
+  }
+
+  function sprite(color, r, dpr) {
+    var c = win.document.createElement('canvas');
+    var d = Math.ceil((r * 2 + 2) * dpr);
+    c.width = c.height = d;
+    var x = c.getContext('2d');
+    x.fillStyle = color;
+    x.beginPath(); x.arc(d / 2, d / 2, r * dpr, 0, TWO_PI); x.fill();
+    return { img: c, half: d / 2 / dpr, size: d / dpr };
   }
 
   /* ---------- Gemeinsamer Zeichenzyklus ---------- */
@@ -118,19 +141,27 @@
     }
     canvas.addEventListener('pointerdown', function (e) {
       inst.ptr = pos(e);
+      inst.pressed = true;
+      inst.moved = false;
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ältere Browser */ }
       if (inst.onDown) inst.onDown(inst.ptr);
       wake(inst);
     });
     canvas.addEventListener('pointermove', function (e) {
-      if (e.pointerType !== 'mouse' && !e.buttons && e.pressure === 0) return;
-      inst.ptr = pos(e);
+      var p = pos(e);
+      if (inst.ptr && Math.abs(p.x - inst.ptr.x) + Math.abs(p.y - inst.ptr.y) > 2) inst.moved = true;
+      inst.ptr = p;
       wake(inst);
     });
-    function leave() { inst.ptr = null; wake(inst); }
-    canvas.addEventListener('pointerleave', leave);
-    canvas.addEventListener('pointerup', leave);
-    canvas.addEventListener('pointercancel', leave);
+    function end(e) {
+      if (inst.pressed && inst.onUp && inst.ptr) inst.onUp(inst.ptr);
+      inst.pressed = false;
+      inst.ptr = null;
+      wake(inst);
+    }
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointerleave', function () { if (!inst.pressed) { inst.ptr = null; wake(inst); } });
     inst.R = R;
   }
 
@@ -141,13 +172,13 @@
     if (!canvas || !canvas.getContext) return null;
     var ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    var sz = sizeCanvas(canvas, 240, 190);
+    var sz = sizeCanvas(canvas, 360, 270);
     var W = sz.W, H = sz.H, dpr = sz.dpr;
-    var grid = buildGrid(W, H, 4, TILT);
+    var grid = buildGrid(W, H, 5, 0);
     var n = grid.dots.length;
     var x = new Float32Array(n), y = new Float32Array(n);
     var vx = new Float32Array(n), vy = new Float32Array(n);
-    var wk = new Float32Array(n), fade = new Float32Array(n);
+    var wk = new Float32Array(n);
     var still = reduced();
     var fresh = !heroSeen && !still;
     heroSeen = true;
@@ -155,44 +186,56 @@
     for (var i = 0; i < n; i++) {
       var d = grid.dots[i];
       var nx = (d.hx - W / 2) / (W / 2), ny = (d.hy - H / 2) / (H / 2);
-      fade[i] = 1 - smooth((Math.sqrt(nx * nx + ny * ny) - 0.6) / 0.5);
       if (fresh) {
-        x[i] = d.hx + (Math.random() - 0.5) * 46;
-        y[i] = d.hy + (Math.random() - 0.5) * 46;
+        x[i] = d.hx + (Math.random() - 0.5) * 60;
+        y[i] = d.hy + (Math.random() - 0.5) * 60;
         wk[i] = Math.min(1, Math.sqrt(nx * nx + ny * ny)) * 0.8 + Math.random() * 0.35;
       } else {
         x[i] = d.hx; y[i] = d.hy; wk[i] = 0;
       }
     }
 
-    var cMut = cssVar('--mut', '#ad979f');
-    var cGold = cssVar('--gold', '#f0b85a');
+    var sDim = sprite(cssVar('--mut', '#ad979f'), 1.1, dpr);
+    var sLit = sprite(cssVar('--gold', '#f0b85a'), 1.7, dpr);
     var age = fresh ? 0 : 3;
+    var RP = Math.min(150, W * 0.42);
+    var K = 0.045, DAMP = 0.905;
 
     var inst = {
-      canvas: canvas, W: W, H: H, ptr: null, R: 34,
+      canvas: canvas, W: W, H: H, ptr: null, pressed: false, moved: false, R: RP,
       step: function (dt) {
         var s = Math.min(2, dt / 16.67);
         age += dt / 1000;
         var busy = age < 2.2 || !!inst.ptr;
-        var damp = 1 - 0.2 * s;
-        var R = inst.R, R2 = R * R;
-        for (var i = 0; i < n; i++) {
+        var damp = Math.pow(DAMP, s);
+        var p = inst.ptr, pressed = inst.pressed;
+        var i, g, dx, dy, d2, dd, f, k;
+        for (i = 0; i < n; i++) {
           if (age < wk[i]) { busy = true; continue; }
-          var g = grid.dots[i];
-          vx[i] += (g.hx - x[i]) * 0.1 * s;
-          vy[i] += (g.hy - y[i]) * 0.1 * s;
-          if (inst.ptr) {
-            var dx = x[i] - inst.ptr.x, dy = y[i] - inst.ptr.y;
-            var d2 = dx * dx + dy * dy;
-            if (d2 < R2 && d2 > 0.01) {
-              var dd = Math.sqrt(d2);
-              var f = 1 - dd / R;
-              f *= f;
-              vx[i] += dx / dd * f * 2.4 * s;
-              vy[i] += dy / dd * f * 2.4 * s;
+          g = grid.dots[i];
+          k = K;
+          if (p) {
+            dx = x[i] - p.x; dy = y[i] - p.y;
+            d2 = dx * dx + dy * dy;
+            if (pressed) {
+              if (d2 < RP * RP) {
+                dd = Math.sqrt(d2) + 0.01;
+                f = 1 - dd / RP;
+                k = K * (1 - 0.92 * f);
+                vx[i] -= dx / dd * f * 2.6 * s;
+                vy[i] -= dy / dd * f * 2.6 * s;
+                vx[i] += -dy / dd * f * 0.5 * s;
+                vy[i] += dx / dd * f * 0.5 * s;
+                if (dd < 22) { var core = (1 - dd / 22) * 1.6 * s; vx[i] += dx / dd * core; vy[i] += dy / dd * core; }
+              }
+            } else if (d2 < 90 * 90 && d2 > 0.01) {
+              dd = Math.sqrt(d2); f = 1 - dd / 90; f *= f;
+              vx[i] += dx / dd * f * 5 * s;
+              vy[i] += dy / dd * f * 5 * s;
             }
           }
+          vx[i] += (g.hx - x[i]) * k * s;
+          vy[i] += (g.hy - y[i]) * k * s;
           vx[i] *= damp; vy[i] *= damp;
           x[i] += vx[i] * s; y[i] += vy[i] * s;
           if (Math.abs(vx[i]) + Math.abs(vy[i]) > 0.03 || Math.abs(x[i] - g.hx) + Math.abs(y[i] - g.hy) > 0.06) busy = true;
@@ -204,36 +247,39 @@
         ctx.clearRect(0, 0, W, H);
         var litOn = smooth((age - 1.0) / 0.9);
         var i, a, g;
-        ctx.fillStyle = cMut;
         for (i = 0; i < n; i++) {
-          a = 0.24 * fade[i] * smooth((age - wk[i]) / 0.25);
-          if (a < 0.01) continue;
+          g = grid.dots[i];
+          a = 0.26 * g.fade * smooth((age - wk[i]) / 0.25);
+          if (a < 0.012) continue;
           ctx.globalAlpha = a;
-          ctx.beginPath(); ctx.arc(x[i], y[i], 1.1, 0, TWO_PI); ctx.fill();
+          ctx.drawImage(sDim.img, x[i] - sDim.half, y[i] - sDim.half, sDim.size, sDim.size);
         }
-        ctx.fillStyle = cGold;
         for (i = 0; i < n; i++) {
           g = grid.dots[i];
           if (g.lit <= 0) continue;
-          a = g.lit * 0.92 * litOn * smooth((age - wk[i]) / 0.25);
+          a = g.lit * 0.95 * litOn * smooth((age - wk[i]) / 0.25);
           if (a < 0.02) continue;
           ctx.globalAlpha = a;
-          ctx.beginPath(); ctx.arc(x[i], y[i], 1.45 + 0.35 * g.lit, 0, TWO_PI); ctx.fill();
+          ctx.drawImage(sLit.img, x[i] - sLit.half, y[i] - sLit.half, sLit.size, sLit.size);
         }
         ctx.globalAlpha = 1;
       },
       burst: function (bx, by, power) {
-        var p = power || 6;
+        var p = power || 24, reach = W * 0.75;
         for (var i = 0; i < n; i++) {
           var dx = x[i] - bx, dy = y[i] - by;
           var d = Math.sqrt(dx * dx + dy * dy) + 1;
-          var f = p * (0.35 + 0.65 * Math.max(0, 1 - d / (W * 0.8)));
-          vx[i] += dx / d * f * (0.6 + Math.random() * 0.8) + (Math.random() - 0.5) * 2;
-          vy[i] += dy / d * f * (0.6 + Math.random() * 0.8) + (Math.random() - 0.5) * 2;
+          var f = p * Math.pow(Math.max(0, 1 - d / reach), 1.1);
+          if (f <= 0) continue;
+          var ang = (Math.random() - 0.5) * 0.9;
+          var ca = Math.cos(ang), sa = Math.sin(ang);
+          var ux = (dx / d) * ca - (dy / d) * sa, uy = (dx / d) * sa + (dy / d) * ca;
+          var sp = f * (0.5 + Math.random() * 0.9);
+          vx[i] += ux * sp; vy[i] += uy * sp;
         }
         wake(inst);
       },
-      onDown: function (p) { inst.burst(p.x, p.y, 7); },
+      onUp: function (p) { inst.burst(p.x, p.y, 24); },
       state: function () {
         var maxDisp = 0;
         for (var i = 0; i < n; i++) {
@@ -242,13 +288,18 @@
           if (dd > maxDisp) maxDisp = dd;
         }
         return { dots: n, lit: grid.dots.filter(function (d) { return d.lit > 0; }).length, maxDisp: maxDisp, age: age };
+      },
+      nearest: function (px, py) {
+        var best = 0, bd = 1e9;
+        for (var i = 0; i < n; i++) { var d = Math.abs(x[i] - px) + Math.abs(y[i] - py); if (d < bd) { bd = d; best = i; } }
+        return { x: x[best], y: y[best], d: bd };
       }
     };
 
     if (still) {
       inst.draw();
     } else {
-      pointerFor(canvas, inst, 34);
+      pointerFor(canvas, inst, RP);
       wake(inst);
     }
     return inst;
