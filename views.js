@@ -45,7 +45,7 @@
     var signup = mode === 'signup';
     return '' +
       '<div class="auth-card lg">' +
-        '<div class="lg-hero" aria-hidden="true"><span class="lg-glass g1">' + ill('wein') + '</span><span class="lg-glass g2">' + ill('logo') + '</span><span class="lg-glass g3">' + ill('cocktail') + '</span></div>' +
+        '<div class="dots-hero" aria-hidden="true"><canvas id="dots-hero"></canvas></div>' +
         '<h1>Rounds</h1>' +
         '<p class="muted center">Getränke tracken, Rangliste, Karte. Mit deinen Freunden.</p>' +
         '<div class="lg-feats"><span class="lg-feat">' + icon('trophy') + 'Rangliste</span><span class="lg-feat">' + icon('camera') + 'Fotobeweis</span><span class="lg-feat">' + icon('map') + 'Karte</span></div>' +
@@ -152,6 +152,11 @@
       '<button type="button" class="btn primary" data-action="open-wrapped">Ansehen</button></div>';
   }
 
+  function dbar(points, max, gold) {
+    var v = max > 0 ? Math.max(0, Math.min(1, points / max)) : 0;
+    return '<canvas class="dbar" data-noswipe data-v="' + v.toFixed(3) + '"' + (gold ? ' data-hl="gold"' : '') + ' aria-hidden="true"></canvas>';
+  }
+
   var RANK_MODES = [{ value: 'board', label: 'Rangliste' }, { value: 'stats', label: 'Statistik' }];
 
   function rankView(state) {
@@ -163,6 +168,7 @@
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
       html += emptyBlock(['wein', 'bier', 'cocktail'], 'Noch keine Getränke in diesem Zeitraum.', 'Tippe unten auf das Plus.');
     }
+    var maxPts = rows.reduce(function (m, r) { return r.points > m ? r.points : m; }, 0);
     var mine = Logic.myRank(rows, state.uid);
     if (mine && mine.points > 0) html += '<p class="rankline">Du bist auf Platz <b>' + mine.rank + '</b> von ' + mine.total + '</p>';
     var podium = rows.length >= 3 && rows[2].points > 0;
@@ -177,6 +183,7 @@
           '<span class="pod-name">' + esc(r.display_name) + (me ? '<em>du</em>' : '') + '</span>' +
           '<span class="pod-pts">' + fmt(r.points) + '</span>' +
           '<small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' +
+          dbar(r.points, maxPts, r.rank === 1 && r.points > 0) +
           '<span class="pod-step">' + r.rank + '</span>' +
         '</div>';
       }).join('') + '</div>';
@@ -187,7 +194,7 @@
       return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + '">' +
         '<span class="pos' + medal + '">' + r.rank + '</span>' +
         '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
-        '<span class="who"><b>' + esc(r.display_name) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small></span>' +
+        '<span class="who"><b>' + esc(r.display_name) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' + dbar(r.points, maxPts, r.rank === 1 && r.points > 0) + '</span>' +
         '<span class="pts">' + fmt(r.points) + '</span>' +
       '</li>';
     }).join('') + '</ol></div>';
@@ -424,14 +431,14 @@
     }).join('') + '</div>';
     var tiles = items.map(function (d, i) {
       var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
-      return '<button type="button" class="gal-tile' + (i % 7 === 0 && items.length > 3 ? ' big' : '') + '" data-action="gal-open" data-i="' + i + '" aria-label="' + esc('Foto von ' + name + ' groß') + '">' +
+      return '<button type="button" class="gal-tile' + (i % 7 === 0 && items.length > 3 ? ' big' : '') + '" style="--d:' + ((i % 10) * 55) + 'ms" data-action="gal-open" data-i="' + i + '" aria-label="' + esc('Foto von ' + name + ' groß') + '">' +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
         (Logic.songFromDrink(d) ? '<span class="gal-note">' + icon('note') + '</span>' : '') +
         '<span class="av sm gal-by" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span></button>';
     }).join('');
     return '<div class="stack">' + head + chips +
       '<p class="gal-sum"><b>' + esc(Logic.dayLabel(sel, today)) + '</b> · ' + items.length + (items.length === 1 ? ' Foto' : ' Fotos') + ' von ' + np + (np === 1 ? ' Person' : ' Personen') + '</p>' +
-      '<div class="gal-grid">' + tiles + '</div>' +
+      '<div class="gal-grid flip">' + tiles + '</div>' +
       '<p class="tiny muted center">Alle Mitglieder der Gruppe sehen diese Fotos. Angezweifelte Fotos fehlen hier.</p></div>';
   }
 

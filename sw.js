@@ -1,7 +1,7 @@
 /* Runde – Service Worker: App-Dateien offline verfügbar halten, immer zuerst online prüfen. */
-var VERSION = 'runde-v32';
+var VERSION = 'runde-v33';
 var SHELL = [
-  './', 'index.html', 'app.js', 'logic.js', 'views.js', 'queue.js', 'config.js',
+  './', 'index.html', 'app.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'config.js',
   'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
 ];
 

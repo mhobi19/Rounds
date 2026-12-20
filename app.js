@@ -233,6 +233,7 @@
     var a = $('screen-auth');
     a.innerHTML = Views.authView(state.authMode);
     a.hidden = false;
+    try { if (window.RoundsDots) window.RoundsDots.hero($('dots-hero')); } catch (e) { logError('Startseite Punkte', e); }
     closeSheet();
   }
 
@@ -1123,12 +1124,29 @@
     view.innerHTML = html;
     slideSegIndicators(view, previousSegments);
     view.scrollTop = soft ? scroll : 0;
+    if (soft || reducedMotion()) {
+      Array.prototype.forEach.call(view.querySelectorAll('.gal-grid.flip'), function (g) { g.classList.remove('flip'); });
+    }
     hydratePhotos(view);
+    paintBars(view, !soft && !reducedMotion());
     if (!soft) motionIn(view);
     if (state.tab === 'feed' && state.feedMode === 'gallery') {
       var onChip = view.querySelector('.gal-days .chip.on');
       if (onChip && onChip.scrollIntoView) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
     }
+  }
+
+  function paintBars(root, animate) {
+    try { if (window.RoundsDots) window.RoundsDots.bars(root, animate); } catch (e) { logError('Punktebalken', e); }
+  }
+
+  function flipOnLoad(img) {
+    var t = img.closest && img.closest('.gal-tile');
+    if (!t) return;
+    var done = function () { t.classList.add('in'); };
+    if (img.complete && img.naturalWidth) { done(); return; }
+    img.addEventListener('load', done, { once: true });
+    img.addEventListener('error', done, { once: true });
   }
 
   function tabHtml(tab) {
@@ -1196,7 +1214,7 @@
       el.innerHTML = target === 'map' ? MAP_GHOST : tabHtml(target);
       Array.prototype.forEach.call(el.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
       view.parentNode.insertBefore(el, view.nextSibling);
-      if (target !== 'map') hydratePhotos(el);
+      if (target !== 'map') { hydratePhotos(el); paintBars(el, false); }
       return { el: el, target: target, dir: dir };
     }
 
@@ -1339,7 +1357,7 @@
     }
     imgs.forEach(function (img) {
       var c = photoCache[img.getAttribute('data-path')];
-      if (c && img.getAttribute('src') !== c.url) img.src = c.url;
+      if (c && img.getAttribute('src') !== c.url) { flipOnLoad(img); img.src = c.url; }
     });
   }
 
