@@ -47,6 +47,45 @@
     return 0.5;
   }
 
+  /* Farben der Flasche: 20 x 64 Felder, aus der Vorlage gemittelt (R,G,B je Byte, 0,0,0 = leer). */
+  var PX_C = 20, PX_R = 64;
+  var PX_B64 = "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";
+  var px = null;
+
+  function pixels() {
+    if (px) return px;
+    px = new Uint8Array(PX_C * PX_R * 3);
+    try {
+      var bin = typeof atob === 'function' ? atob(PX_B64) : Buffer.from(PX_B64, 'base64').toString('binary');
+      for (var i = 0; i < px.length && i < bin.length; i++) px[i] = bin.charCodeAt(i);
+    } catch (e) { /* ohne Farbdaten: Bernstein */ }
+    return px;
+  }
+
+  function bottleColor(x, y) {
+    var d = pixels();
+    var fx = (x + 0.155) / 0.31 * PX_C - 0.5;
+    var fy = y * PX_R - 0.5;
+    var x0 = Math.floor(fx), y0 = Math.floor(fy);
+    var tx = fx - x0, ty = fy - y0;
+    var sr = 0, sg = 0, sb = 0, sw = 0;
+    for (var j = 0; j < 2; j++) {
+      for (var i = 0; i < 2; i++) {
+        var cx = Math.min(PX_C - 1, Math.max(0, x0 + i)), cy = Math.min(PX_R - 1, Math.max(0, y0 + j));
+        var o = (cy * PX_C + cx) * 3;
+        if (!(d[o] || d[o + 1] || d[o + 2])) continue;
+        var w = (i ? tx : 1 - tx) * (j ? ty : 1 - ty) + 0.0001;
+        sr += d[o] * w; sg += d[o + 1] * w; sb += d[o + 2] * w; sw += w;
+      }
+    }
+    if (!sw) return [214, 140, 30];
+    return [Math.round(sr / sw), Math.round(sg / sw), Math.round(sb / sw)];
+  }
+
+  /* Eigenes Etikett: das R von Rounds, 7 x 9 Felder */
+  var GLYPH = ['XXXXX..', 'X....X.', 'X....X.', 'X....X.', 'XXXXX..', 'X..X...', 'X...X..', 'X....X.', 'X.....X'];
+  var LABEL_RGB = [238, 228, 210], GOLD_RGB = [150, 34, 66];
+
   function buildGrid(W, H, gap, tilt) {
     var cols = Math.max(1, Math.floor(W / gap));
     var rows = Math.max(1, Math.floor(H / gap));
@@ -56,6 +95,7 @@
     var a = -(tilt || 0) * Math.PI / 180;
     var ca = Math.cos(a), sa = Math.sin(a);
     var dots = [];
+    var cell = gap / hb;
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var hx = ox + c * gap, hy = oy + r * gap;
@@ -66,7 +106,23 @@
         var nx = dx / (W / 2), ny = dy / (H / 2);
         var fade = 1 - smooth((Math.sqrt(nx * nx + ny * ny) - 0.5) / 0.55);
         if (lit <= 0 && fade < 0.03) continue;
-        dots.push({ hx: hx, hy: hy, lit: lit, fade: fade });
+        var col = null, alpha = 0;
+        if (lit > 0) {
+          if (lit === 0.16) {
+            col = LABEL_RGB; alpha = 0.92;
+            if (ly >= 0.5 && ly <= 0.88) {
+              var gx = Math.floor((lx + 3.5 * cell) / cell), gy = Math.floor((ly - 0.69 + 4.5 * cell) / cell);
+              if (gx >= 0 && gx < 7 && gy >= 0 && gy < 9 && GLYPH[gy].charAt(gx) === 'X') { col = GOLD_RGB; alpha = 1; }
+            }
+          } else if (lit === 1 && ((ly >= 0.19 && ly <= 0.39) || (ly >= 0.51 && ly <= 0.875))) {
+            col = LABEL_RGB; alpha = 0.95;
+          } else {
+            var c0 = bottleColor(lx, ly);
+            col = [Math.min(255, Math.round(c0[0] * 1.12 + 10)), Math.min(255, Math.round(c0[1] * 1.12 + 10)), Math.min(255, Math.round(c0[2] * 1.12 + 10))];
+            alpha = lit === 1 ? 1 : 0.92;
+          }
+        }
+        dots.push({ hx: hx, hy: hy, lit: lit, fade: fade, col: col, a: alpha });
       }
     }
     return { cols: cols, rows: rows, dots: dots };
@@ -196,7 +252,15 @@
     }
 
     var sDim = sprite(cssVar('--mut', '#ad979f'), 1.1, dpr);
-    var sLit = sprite(cssVar('--gold', '#f0b85a'), 1.7, dpr);
+    var spCache = {};
+    var sp = new Array(n);
+    for (i = 0; i < n; i++) {
+      var gc = grid.dots[i].col;
+      if (!gc) continue;
+      var key = (gc[0] >> 3) + ',' + (gc[1] >> 3) + ',' + (gc[2] >> 3);
+      if (!spCache[key]) spCache[key] = sprite('rgb(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ')', 1.7, dpr);
+      sp[i] = spCache[key];
+    }
     var age = fresh ? 0 : 3;
     var RP = Math.min(150, W * 0.42);
     var K = 0.045, DAMP = 0.905;
@@ -257,10 +321,10 @@
         for (i = 0; i < n; i++) {
           g = grid.dots[i];
           if (g.lit <= 0) continue;
-          a = g.lit * 0.95 * litOn * smooth((age - wk[i]) / 0.25);
+          a = g.a * litOn * smooth((age - wk[i]) / 0.25);
           if (a < 0.02) continue;
           ctx.globalAlpha = a;
-          ctx.drawImage(sLit.img, x[i] - sLit.half, y[i] - sLit.half, sLit.size, sLit.size);
+          ctx.drawImage(sp[i].img, x[i] - sp[i].half, y[i] - sp[i].half, sp[i].size, sp[i].size);
         }
         ctx.globalAlpha = 1;
       },
@@ -410,6 +474,7 @@
     reduced: reduced,
     bottleHalfWidth: bottleHalfWidth,
     bottleIntensity: bottleIntensity,
-    buildGrid: buildGrid
+    buildGrid: buildGrid,
+    bottleColor: bottleColor
   };
 });
