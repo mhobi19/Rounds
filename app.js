@@ -1887,27 +1887,6 @@
     if (el && state.log) el.innerHTML = Views.songResults(songUi(state.log));
   }
 
-  function itunesJsonp(url) {
-    return new Promise(function (resolve, reject) {
-      var cb = '__rsong' + Date.now() + Math.floor(Math.random() * 1000);
-      var el = document.createElement('script');
-      var done = false;
-      var timer = setTimeout(function () { fin(new Error('Ersatzweg: Zeitüberschreitung')); }, 9000);
-      function fin(err, data) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
-        if (el.parentNode) el.parentNode.removeChild(el);
-        if (err) reject(err); else resolve(data);
-      }
-      window[cb] = function (data) { fin(null, data); };
-      el.onerror = function () { fin(new Error('Ersatzweg: geblockt')); };
-      el.src = url + '&callback=' + cb;
-      document.head.appendChild(el);
-    });
-  }
-
   function songFailText(first, second) {
     var m = function (e) { return e && e.name === 'AbortError' ? 'Zeitüberschreitung' : String((e && e.message) || e || 'unbekannt').slice(0, 60); };
     var recent = lastCsp && Date.now() - lastCsp.t < 15000 ? lastCsp : null;
@@ -1944,10 +1923,22 @@
       clearTimeout(to);
     }
     try {
-      return await itunesJsonp(url);
+      var fr = await sb.functions.invoke('song-search', { body: { term: term } });
+      if (fr.error) {
+        var fe = new Error('Such-Dienst: ' + (fr.error.message || 'Fehler'));
+        var st = fr.error.context && fr.error.context.status;
+        if (st) fe.message = 'Such-Dienst HTTP ' + st;
+        fe.status = st;
+        throw fe;
+      }
+      var fd = fr.data;
+      if (typeof fd === 'string') fd = JSON.parse(fd);
+      return fd;
     } catch (e2) {
-      logError('Song-Suche Ersatzweg', e2);
-      e2.userMsg = songFailText(first, e2);
+      logError('Song-Suche Such-Dienst', e2);
+      e2.userMsg = e2.status === 404
+        ? 'Der Such-Dienst ist noch nicht eingerichtet (Supabase-Funktion song-search fehlt). ' + songFailText(first, e2)
+        : songFailText(first, e2);
       throw e2;
     }
   }
