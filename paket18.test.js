@@ -97,9 +97,9 @@ test('Dateien: Pille im Foto, Symbole, CSP, Service-Worker-Version, Migration', 
   assert.ok(/connect-src[^;]*https:\/\/itunes\.apple\.com/.test(csp), 'connect-src Apple');
   assert.ok(/media-src[^;]*https:\/\/audio-ssl\.itunes\.apple\.com/.test(csp), 'media-src Apple');
   assert.ok(/img-src[^;]*https:\/\/\*\.mzstatic\.com/.test(csp), 'img-src Cover');
-  assert.ok(!/script-src[^;]*itunes/.test(csp) && !/'unsafe-eval'/.test(csp), 'kein Skript von Apple');
+  assert.ok(/script-src[^;]*https:\/\/itunes\.apple\.com/.test(csp) && !/unsafe-eval/.test(csp), 'Skript nur von Apple-Suche, kein eval');
   assert.ok(/default-src 'self'/.test(csp));
-  assert.ok(/VERSION = 'runde-v29'/.test(read('sw.js')));
+  assert.ok(/VERSION = 'runde-v30'/.test(read('sw.js')));
   const m = read('migration_paket18.sql');
   ['song_title', 'song_artist', 'song_url', 'song_art', 'song_start', 'drinks_song_chk', 'p_song jsonb default null', 'Song ungültig',
    'drop function if exists public.log_drink(uuid, text, text, numeric, integer, date, text, double precision, double precision, timestamptz)',
@@ -107,10 +107,11 @@ test('Dateien: Pille im Foto, Symbole, CSP, Service-Worker-Version, Migration', 
   assert.ok(!/service_role/i.test(m + read('app.js')));
 });
 
-test('App: Song nur bei Bedarf mitsenden, keine Dauerabfragen, kein fremdes Skript', () => {
+test('App: Song nur bei Bedarf mitsenden, keine Dauerabfragen, Skript nur als Such-Ersatzweg', () => {
   const app = read('app.js');
   assert.ok(/if \(item\.song\) args\.p_song = item\.song;/.test(app));
   assert.ok(/songs: 'on'/.test(app));
-  assert.ok(!/createElement\('script'\)|jsonp/i.test(app));
+  assert.strictEqual((app.match(/createElement\('script'\)/g) || []).length, 1, 'nur der eine Ersatzweg legt ein Skript an');
+  assert.ok(/src = url \+ '&callback='/.test(app) && /itunesSearchUrl/.test(app), 'Skript nur mit der Apple-Such-URL');
   assert.ok(/song_title,song_artist,song_url,song_art,song_start/.test(app));
 });

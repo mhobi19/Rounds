@@ -148,7 +148,9 @@
   }
 
   /* ---------- Start ---------- */
+  var lastCsp = null;
   document.addEventListener('securitypolicyviolation', function (e) {
+    lastCsp = { uri: String(e.blockedURI || ''), dir: String(e.violatedDirective || ''), t: Date.now() };
     logError('Von der Sicherheitsregel blockiert', new Error(e.blockedURI + ' (' + e.violatedDirective + ')'));
   });
 
@@ -1885,6 +1887,68 @@
     if (el && state.log) el.innerHTML = Views.songResults(songUi(state.log));
   }
 
+  function itunesJsonp(url) {
+    return new Promise(function (resolve, reject) {
+      var cb = '__rsong' + Date.now() + Math.floor(Math.random() * 1000);
+      var el = document.createElement('script');
+      var done = false;
+      var timer = setTimeout(function () { fin(new Error('Ersatzweg: Zeitüberschreitung')); }, 9000);
+      function fin(err, data) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+        if (el.parentNode) el.parentNode.removeChild(el);
+        if (err) reject(err); else resolve(data);
+      }
+      window[cb] = function (data) { fin(null, data); };
+      el.onerror = function () { fin(new Error('Ersatzweg: geblockt')); };
+      el.src = url + '&callback=' + cb;
+      document.head.appendChild(el);
+    });
+  }
+
+  function songFailText(first, second) {
+    var recent = lastCsp && Date.now() - lastCsp.t < 15000 && /itunes/.test(lastCsp.uri) ? lastCsp : null;
+    if (recent) return 'Die Suche wird von der App-Sicherheitsregel blockiert (' + recent.dir + '). App ganz schließen und neu öffnen, dann nochmal.';
+    var m = function (e) { return e && e.name === 'AbortError' ? 'Zeitüberschreitung' : String((e && e.message) || e || 'unbekannt').slice(0, 60); };
+    return 'Die Suche ist gerade nicht erreichbar (' + m(first) + (second ? ' / ' + m(second) : '') + ').';
+  }
+
+  async function itunesRequest(term) {
+    var url = Logic.itunesSearchUrl(term);
+    var first = null;
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 9000);
+    try {
+      var r = await fetch(url, ctrl ? { signal: ctrl.signal } : {});
+      if (!r.ok) {
+        var he = new Error('Apple-Suche HTTP ' + r.status);
+        he.http = r.status;
+        throw he;
+      }
+      return await r.json();
+    } catch (e) {
+      first = e;
+      logError('Song-Suche', e);
+      if (e && e.http) {
+        e.userMsg = e.http === 403 || e.http === 429
+          ? 'Apple lässt gerade keine Suche zu (Fehler ' + e.http + '). Kurz warten und nochmal.'
+          : 'Die Suche ist gerade nicht erreichbar (Apple antwortet mit Fehler ' + e.http + ').';
+        throw e;
+      }
+    } finally {
+      clearTimeout(to);
+    }
+    try {
+      return await itunesJsonp(url);
+    } catch (e2) {
+      logError('Song-Suche Ersatzweg', e2);
+      e2.userMsg = songFailText(first, e2);
+      throw e2;
+    }
+  }
+
   async function songSearch() {
     var ls = state.log;
     if (!ls) return;
@@ -1899,19 +1963,12 @@
     ui.loading = true;
     ui.error = null;
     updateSongResults();
-    var ctrl = window.AbortController ? new AbortController() : null;
-    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 9000);
     try {
-      var r = await fetch(Logic.itunesSearchUrl(term), ctrl ? { signal: ctrl.signal } : {});
-      if (!r.ok) throw new Error('Apple-Suche HTTP ' + r.status);
-      var j = await r.json();
-      ui.results = Logic.parseItunes(j);
+      ui.results = Logic.parseItunes(await itunesRequest(term));
       ui.searched = true;
     } catch (e) {
-      logError('Song-Suche', e);
-      ui.error = 'Die Suche ist gerade nicht erreichbar. Später nochmal versuchen.';
+      ui.error = e && e.userMsg ? e.userMsg : 'Die Suche ist gerade nicht erreichbar.';
     }
-    clearTimeout(to);
     ui.loading = false;
     if (state.log === ls) updateSongResults();
   }
