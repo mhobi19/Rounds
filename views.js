@@ -386,6 +386,7 @@
       '<button class="shot-btn" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
         '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
+        (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
         '<span class="shot-by"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
           '<span class="shot-who"><b>' + esc(name) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></span>' +
@@ -425,6 +426,7 @@
       var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
       return '<button type="button" class="gal-tile' + (i % 7 === 0 && items.length > 3 ? ' big' : '') + '" data-action="gal-open" data-i="' + i + '" aria-label="' + esc('Foto von ' + name + ' groß') + '">' +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
+        (Logic.songFromDrink(d) ? '<span class="gal-note">' + icon('note') + '</span>' : '') +
         '<span class="av sm gal-by" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span></button>';
     }).join('');
     return '<div class="stack">' + head + chips +
@@ -581,6 +583,7 @@
           '<details class="fold"><summary>Dieses Gerät</summary>' +
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
+            '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Automatisch erfassen</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
           '</details>' +
@@ -667,6 +670,48 @@
         '</div></div>';
     }
     return '<button type="button" class="photo-btn" data-action="open-camera">' + icon('camera') + '<span>Foto vom Getränk aufnehmen</span><small>Pflicht. Nur so zählt es.</small></button>';
+  }
+
+
+  /* ---------- Song-Ausschnitt ---------- */
+  function songResults(ui) {
+    if (ui.loading) return '<p class="song-note">Suche läuft…</p>';
+    if (ui.error) return '<p class="msg" role="alert">' + esc(ui.error) + '</p>';
+    var list = ui.results || [];
+    if (!list.length) return ui.searched ? '<p class="song-note">Nichts gefunden. Anderen Suchbegriff probieren.</p>' : '';
+    return '<div class="song-list">' + list.map(function (r, i) {
+      return '<button type="button" class="song-row" data-action="song-pick" data-i="' + i + '">' +
+        (r.art ? '<img class="song-art" src="' + esc(r.art) + '" alt="" loading="lazy">' : '<span class="song-art ph">' + icon('note') + '</span>') +
+        '<span class="song-t"><b>' + esc(r.title) + '</b><small>' + esc(r.artist) + '</small></span></button>';
+    }).join('') + '</div>';
+  }
+
+  function logSong(ls) {
+    if (!ls.blob) return '';
+    var ui = ls.songUi || {};
+    var song = ls.song;
+    if (ui.open) {
+      return '<div class="song-card">' +
+        '<div class="song-search"><input id="song-q" type="search" inputmode="search" enterkeyhint="search" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Titel oder Interpret" aria-label="Song suchen" value="' + esc(ui.q || '') + '">' +
+          '<button type="button" class="btn small primary" data-action="song-search">Suchen</button></div>' +
+        '<div id="song-results">' + songResults(ui) + '</div>' +
+        '<p class="tiny muted">Suche über Apple Music: 30-Sekunden-Vorschau, kostenlos, ohne Anmeldung. Apple sieht deinen Suchbegriff.</p>' +
+        '<div class="shot-btns"><button type="button" class="btn small" data-action="song-close">' + (song ? 'Zurück' : 'Abbrechen') + '</button></div>' +
+      '</div>';
+    }
+    if (song) {
+      return '<div class="song-card">' +
+        '<div class="song-top">' + (song.art ? '<img class="song-art" src="' + esc(song.art) + '" alt="">' : '<span class="song-art ph">' + icon('note') + '</span>') +
+          '<span class="song-t"><b>' + esc(song.title) + '</b><small>' + esc(song.artist) + '</small></span></div>' +
+        '<label class="song-range"><span>Ausschnitt ab <b id="song-start-label">' + esc(Logic.songTime(song.start)) + '</b> · ' + Logic.SONG_CLIP_S + ' Sekunden im Loop</span>' +
+          '<input type="range" id="song-start" min="0" max="' + Logic.SONG_MAX_START + '" step="1" value="' + song.start + '" aria-label="Start des Ausschnitts"></label>' +
+        '<div class="shot-btns">' +
+          '<button type="button" class="btn small" data-action="song-preview">' + icon(ui.playing ? 'pause' : 'play') + (ui.playing ? 'Stopp' : 'Anhören') + '</button>' +
+          '<button type="button" class="btn small" data-action="song-open">Anderer Song</button>' +
+          '<button type="button" class="btn small" data-action="song-remove">Entfernen</button>' +
+        '</div></div>';
+    }
+    return '<button type="button" class="song-add" data-action="song-open">' + icon('note') + '<span>Song dazu</span><small>Optional. Beim Öffnen des Fotos läuft ein 10-Sekunden-Ausschnitt im Loop.</small></button>';
   }
 
   function logSaveDisabled(ls) {
@@ -832,6 +877,7 @@
           body +
           '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +
           '<div id="log-photo">' + logPhoto(ls) + '</div>' +
+          '<div id="log-song">' + logSong(ls) + '</div>' +
           '<div class="geo" id="log-geo">' + geoLine(ls.geo) + '</div>' +
           '<p class="msg" id="log-msg" role="alert"></p>' +
         '</div>' +
@@ -927,6 +973,8 @@
     mapPopup: mapPopup,
     groupView: groupView,
     logSheetView: logSheetView,
+    logSong: logSong,
+    songResults: songResults,
     chatSheetView: chatSheetView,
     chatListView: chatListView,
     chatDay: chatDay,

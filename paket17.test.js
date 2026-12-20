@@ -113,7 +113,7 @@ test('Dateien: Selfie-Eingabe, Symbole, Service-Worker-Version, Migration', () =
   assert.ok(/<input id="selfie-file" type="file" accept="image\/\*" capture="user" hidden>/.test(idx));
   ['i-chat', 'i-send', 'i-selfie'].forEach(i => assert.ok(idx.includes('id="' + i + '"'), i));
   assert.ok(idx.includes('data-action="open-chat"'));
-  assert.ok(/VERSION = 'runde-v28'/.test(read('sw.js')));
+  assert.ok(/VERSION = 'runde-v\d+'/.test(read('sw.js')));
   const m = read('migration_paket17.sql');
   ['create table if not exists public.messages', 'enable row level security', 'function public.send_message', 'function public.delete_message',
    'Menge zu groß', 'delete from public.messages where group_id = p_group and user_id = p_user',

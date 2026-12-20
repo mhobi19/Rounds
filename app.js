@@ -10,7 +10,7 @@
   var REFRESH_MS = 30000;
   var PHOTO_TTL_MS = 50 * 60 * 1000;
   var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
+  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,song_title,song_artist,song_url,song_art,song_start,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
 
   var sb = null;
   var state = {
@@ -54,7 +54,7 @@
   };
 
   function loadPrefs() {
-    var d = { camera: 'auto', geo: 'auto', sound: 'on' };
+    var d = { camera: 'auto', geo: 'auto', sound: 'on', songs: 'on' };
     try {
       if (!localStorage.getItem(PREF_KEY) && Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints })) d.camera = 'system';
     } catch (e) { logError('Standard-Kamera', e); }
@@ -65,6 +65,7 @@
         if (o.camera === 'system') d.camera = 'system';
         if (o.geo === 'off') d.geo = 'off';
         if (o.sound === 'off') d.sound = 'off';
+        if (o.songs === 'off') d.songs = 'off';
       }
     } catch (e) { logError('Geräte-Einstellungen lesen', e); }
     return d;
@@ -391,7 +392,7 @@
   async function sendDrink(item) {
     var up = await sb.storage.from(BUCKET).upload(item.path, item.blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
     if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) throw up.error;
-    var r = await sb.rpc('log_drink', {
+    var args = {
       p_group: item.groupId,
       p_category: item.drink.category,
       p_name: item.drink.name,
@@ -402,7 +403,14 @@
       p_lat: item.lat,
       p_lng: item.lng,
       p_taken_at: item.takenAt
-    });
+    };
+    if (item.song) args.p_song = item.song;
+    var r = await sb.rpc('log_drink', args);
+    if (r.error && item.song && chatTableMissing(r.error)) {
+      var se = new Error('Song braucht das Datenbank-Update (migration_paket18.sql). Song entfernen oder Update einspielen.');
+      se.code = 'SONG_DB';
+      throw se;
+    }
     if (r.error) throw r.error;
     return r.data || {};
   }
@@ -739,7 +747,7 @@
     state.galError = null;
     try {
       var r = await sb.from('drinks')
-        .select('id,user_id,party_day,photo_path,name,volume_ml,points,created_at,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)')
+        .select('id,user_id,party_day,photo_path,name,volume_ml,points,created_at,song_title,song_artist,song_url,song_art,song_start,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)')
         .eq('group_id', gid).order('created_at', { ascending: false }).limit(1000);
       if (r.error) throw r.error;
       if (!state.group || state.group.id !== gid) return;
@@ -757,7 +765,7 @@
     return Logic.galleryItems(state.galDrinks || [], Logic.galleryPick(days, state.galDay), members);
   }
 
-  function showLightbox(url, cap, nav) {
+  function showLightbox(url, cap, nav, song) {
     var lb = $('lightbox');
     lb.querySelector('img').src = url;
     var c = $('lightbox-cap');
@@ -765,6 +773,36 @@
     c.hidden = !cap;
     Array.prototype.forEach.call(lb.querySelectorAll('.lb-nav'), function (b) { b.hidden = !nav; });
     lb.hidden = false;
+    var pill = $('lightbox-song');
+    if (song) {
+      pill.querySelector('span').textContent = Logic.songLabel(song);
+      pill.hidden = false;
+      if (songsOn()) {
+        playSong(song, 'lb');
+      } else {
+        stopSong();
+        snd.song = song;
+        snd.source = 'lb';
+        sndStateChanged();
+      }
+    } else {
+      pill.hidden = true;
+      stopSong();
+    }
+  }
+
+  function closeLightbox() {
+    $('lightbox').hidden = true;
+    stopSong();
+  }
+
+  function findDrinkByPath(path) {
+    var lists = [state.drinks, state.galDrinks, state.mapDrinks];
+    for (var i = 0; i < lists.length; i++) {
+      var l = lists[i] || [];
+      for (var j = 0; j < l.length; j++) if (l[j].photo_path === path) return l[j];
+    }
+    return null;
   }
 
   function openGal(i) {
@@ -776,7 +814,7 @@
     if (!c) { toast('Foto lädt noch. Bitte kurz warten.'); return; }
     gal.i = idx;
     var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
-    showLightbox(c.url, name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.clock(d.created_at) + ' Uhr · ' + (idx + 1) + ' von ' + list.length, list.length > 1);
+    showLightbox(c.url, name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.clock(d.created_at) + ' Uhr · ' + (idx + 1) + ' von ' + list.length, list.length > 1, Logic.songFromDrink(d));
   }
 
   function renderGroupSelect() {
@@ -1425,6 +1463,7 @@
 
   function closeSheet() {
     stopChat();
+    if (snd.source === 'log') stopSong();
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
     state.log = null;
     state.cs = null;
@@ -1732,6 +1771,151 @@
     renderChatList(false);
   }
 
+  /* ---------- Songs: 10-Sekunden-Loop aus der Apple-Vorschau ---------- */
+  var snd = { el: null, timer: null, token: 0, song: null, source: null, playing: false };
+
+  function songsOn() { return !state.prefs || state.prefs.songs !== 'off'; }
+
+  function songUi(ls) {
+    if (!ls.songUi) ls.songUi = { open: false, q: '', results: [], loading: false, error: null, searched: false, playing: false };
+    return ls.songUi;
+  }
+
+  function renderSong() {
+    var ls = state.log, el = $('log-song');
+    if (ls && el) el.innerHTML = Views.logSong(ls);
+  }
+
+  function sndStateChanged() {
+    var b = $('lightbox-song');
+    if (b && !$('lightbox').hidden && !b.hidden) {
+      b.classList.toggle('on', snd.playing);
+      b.setAttribute('aria-label', snd.playing ? 'Song pausieren' : 'Song abspielen');
+      var u = b.querySelector('.lb-song-state use');
+      if (u) u.setAttribute('href', snd.playing ? '#i-pause' : '#i-play');
+    }
+    var ls = state.log;
+    if (ls && ls.songUi) {
+      var pl = snd.playing && snd.source === 'log';
+      if (ls.songUi.playing !== pl) {
+        ls.songUi.playing = pl;
+        if (!ls.songUi.open) renderSong();
+      }
+    }
+  }
+
+  function clearSndTimer() {
+    if (snd.timer) { clearInterval(snd.timer); snd.timer = null; }
+  }
+
+  function pauseSong() {
+    snd.token++;
+    clearSndTimer();
+    if (snd.el) { try { snd.el.pause(); } catch (e) { logError('Song pausieren', e); } }
+    snd.playing = false;
+    sndStateChanged();
+  }
+
+  function stopSong() {
+    pauseSong();
+    snd.song = null;
+    snd.source = null;
+    sndStateChanged();
+  }
+
+  function playSong(song, source) {
+    pauseSong();
+    var token = snd.token;
+    snd.song = song;
+    snd.source = source;
+    if (!song || !Logic.isSongUrl(song.url)) { stopSong(); return; }
+    if (!snd.el) {
+      snd.el = new Audio();
+      snd.el.preload = 'auto';
+      snd.el.addEventListener('error', function () {
+        if (!snd.song) return;
+        logError('Song abspielen', snd.el.error || new Error('Audio-Fehler'));
+        stopSong();
+        toast('Der Song lässt sich nicht abspielen.', 'bad');
+      });
+    }
+    var el = snd.el;
+    var start = Logic.clampSongStart(song.start);
+    var unmute = function () { if (snd.token === token) el.muted = false; };
+    var seek = function () {
+      if (snd.token !== token) return;
+      if (Math.abs(el.currentTime - start) < 0.25) { unmute(); return; }
+      el.addEventListener('seeked', unmute, { once: true });
+      try { el.currentTime = start; } catch (e) { logError('Song suchen', e); unmute(); }
+      setTimeout(unmute, 900);
+    };
+    var failed = function (e) {
+      if (snd.token !== token) return;
+      snd.token++;
+      clearSndTimer();
+      snd.playing = false;
+      sndStateChanged();
+      if (e && e.name === 'NotAllowedError') return;
+      logError('Song starten', e);
+      toast('Der Song konnte nicht starten.', 'bad');
+    };
+    el.muted = true;
+    if (el.src !== song.url) el.src = song.url;
+    if (el.readyState >= 1) seek(); else el.addEventListener('loadedmetadata', seek, { once: true });
+    snd.playing = true;
+    var pr = el.play();
+    if (pr && pr.catch) pr.catch(failed);
+    snd.timer = setInterval(function () {
+      if (snd.token !== token) return;
+      if (el.currentTime >= start + Logic.SONG_CLIP_S - 0.05 || el.ended) {
+        try { el.currentTime = start; } catch (e) { logError('Song Loop', e); }
+        if (el.paused) { var p2 = el.play(); if (p2 && p2.catch) p2.catch(failed); }
+      }
+    }, 120);
+    sndStateChanged();
+  }
+
+  function toggleSong() {
+    if (snd.playing) { pauseSong(); return; }
+    if (snd.song) playSong(snd.song, snd.source);
+  }
+
+  function updateSongResults() {
+    var el = $('song-results');
+    if (el && state.log) el.innerHTML = Views.songResults(songUi(state.log));
+  }
+
+  async function songSearch() {
+    var ls = state.log;
+    if (!ls) return;
+    var ui = songUi(ls);
+    var inp = $('song-q');
+    var term = (inp ? inp.value : ui.q || '').trim();
+    ui.q = term;
+    ui.results = [];
+    ui.searched = false;
+    if (term.length < 2) { ui.error = 'Mindestens 2 Zeichen eingeben.'; updateSongResults(); return; }
+    if (navigator.onLine === false || state.offline) { ui.error = 'Die Suche braucht Netz.'; updateSongResults(); return; }
+    ui.loading = true;
+    ui.error = null;
+    updateSongResults();
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 9000);
+    try {
+      var r = await fetch(Logic.itunesSearchUrl(term), ctrl ? { signal: ctrl.signal } : {});
+      if (!r.ok) throw new Error('Apple-Suche HTTP ' + r.status);
+      var j = await r.json();
+      ui.results = Logic.parseItunes(j);
+      ui.searched = true;
+    } catch (e) {
+      logError('Song-Suche', e);
+      ui.error = 'Die Suche ist gerade nicht erreichbar. Später nochmal versuchen.';
+    }
+    clearTimeout(to);
+    ui.loading = false;
+    if (state.log === ls) updateSongResults();
+  }
+
   /* ---------- Kamera ---------- */
   function openCamera() { return startCamera('drink'); }
   function openSelfie() { return startCamera('selfie'); }
@@ -1939,6 +2123,7 @@
     closeCameraOverlay();
     var el = $('log-photo');
     if (el) el.innerHTML = Views.logPhoto(ls);
+    renderSong();
     updateSaveBtn();
   }
 
@@ -2299,6 +2484,7 @@
       takenAt: taken.toISOString(),
       lat: geo ? geo.lat : null,
       lng: geo ? geo.lng : null,
+      song: Logic.songArg(ls.song),
       blob: ls.blob
     };
     try {
@@ -2859,7 +3045,7 @@
     'zoom': function (t) {
       var c = photoCache[t.getAttribute('data-path')];
       if (!c) return;
-      showLightbox(c.url, '', false);
+      showLightbox(c.url, '', false, Logic.songFromDrink(findDrinkByPath(t.getAttribute('data-path'))));
     },
     'feedmode': function (t) {
       var nextMode = t.getAttribute('data-mode') === 'gallery' ? 'gallery' : 'feed';
@@ -2873,7 +3059,37 @@
     'gal-open': function (t) { gal.list = galItems(); openGal(parseInt(t.getAttribute('data-i'), 10)); },
     'gal-prev': function () { openGal(gal.i - 1); },
     'gal-next': function () { openGal(gal.i + 1); },
-    'zoom-close': function () { $('lightbox').hidden = true; },
+    'zoom-close': closeLightbox,
+    'song-toggle': toggleSong,
+    'song-open': function () {
+      var ls = state.log; if (!ls) return;
+      if (snd.source === 'log') stopSong();
+      songUi(ls).open = true;
+      renderSong();
+      var q = $('song-q'); if (q) q.focus();
+    },
+    'song-close': function () { var ls = state.log; if (!ls) return; songUi(ls).open = false; renderSong(); },
+    'song-search': songSearch,
+    'song-pick': function (t) {
+      var ls = state.log; if (!ls) return;
+      var ui = songUi(ls), r = ui.results[parseInt(t.getAttribute('data-i'), 10)];
+      if (!r) return;
+      ls.song = { title: r.title, artist: r.artist, url: r.url, art: r.art, start: 0 };
+      ui.open = false;
+      playSong(ls.song, 'log');
+      renderSong();
+    },
+    'song-preview': function () {
+      var ls = state.log; if (!ls || !ls.song) return;
+      if (snd.playing && snd.source === 'log') stopSong(); else playSong(ls.song, 'log');
+    },
+    'song-remove': function () {
+      var ls = state.log; if (!ls) return;
+      if (snd.source === 'log') stopSong();
+      ls.song = null;
+      songUi(ls).open = false;
+      renderSong();
+    },
     'flag': function (t) {
       if (!window.confirm('Dieses Getränk anzweifeln? Mit genug Meldungen zählt es nicht mehr.')) return;
       rpcAndRefresh('flag_drink', { p_id: t.getAttribute('data-id') }, 'Gemeldet.');
@@ -3151,7 +3367,23 @@
       updateLogUI();
     }
     document.addEventListener('input', onLogField);
-    document.addEventListener('input', function (e) { if (e.target && e.target.id === 'chat-input') chatFieldChanged(); });
+    document.addEventListener('input', function (e) {
+      if (!e.target) return;
+      if (e.target.id === 'chat-input') chatFieldChanged();
+      if (e.target.id === 'song-q' && state.log) songUi(state.log).q = e.target.value;
+      if (e.target.id === 'song-start' && state.log && state.log.song) {
+        state.log.song.start = Logic.clampSongStart(e.target.value);
+        var lab = $('song-start-label');
+        if (lab) lab.textContent = Logic.songTime(state.log.song.start);
+      }
+    });
+    document.addEventListener('change', function (e) {
+      if (e.target && e.target.id === 'song-start' && state.log && state.log.song && snd.playing && snd.source === 'log') playSong(state.log.song, 'log');
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.target && e.target.id === 'song-q' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); songSearch(); }
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && snd.playing) pauseSong(); });
     document.addEventListener('keydown', function (e) {
       if (!e.target || e.target.id !== 'chat-input' || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
       if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;

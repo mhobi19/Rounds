@@ -217,6 +217,65 @@
     return null;
   }
 
+
+  /* ---------- Song-Ausschnitt (Apple iTunes Vorschau, 30 s, ohne Anmeldung) ---------- */
+  var SONG_CLIP_S = 10;
+  var SONG_MAX_START = 20;
+  var SONG_AUDIO_RE = /^https:\/\/(audio-ssl\.itunes\.apple\.com|audio\.itunes\.apple\.com|[a-z0-9-]+\.mzstatic\.com)\/[^\s<>"']+$/;
+  var SONG_ART_RE = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[^\s<>"']+$/;
+
+  function isSongUrl(u) { return typeof u === 'string' && u.length <= 300 && SONG_AUDIO_RE.test(u); }
+  function isSongArt(u) { return typeof u === 'string' && u.length <= 300 && SONG_ART_RE.test(u); }
+
+  function clampSongStart(v) {
+    var n = Math.round(Number(v));
+    if (!isFinite(n) || n < 0) return 0;
+    return n > SONG_MAX_START ? SONG_MAX_START : n;
+  }
+
+  function itunesSearchUrl(term) {
+    return 'https://itunes.apple.com/search?media=music&entity=song&limit=12&country=DE&term=' + encodeURIComponent(String(term || '').trim().slice(0, 80));
+  }
+
+  function parseItunes(json) {
+    var out = [];
+    var list = json && Array.isArray(json.results) ? json.results : [];
+    list.forEach(function (r) {
+      if (!r || !isSongUrl(r.previewUrl)) return;
+      var title = String(r.trackName || '').trim().slice(0, 80);
+      if (!title) return;
+      var art = isSongArt(r.artworkUrl100) ? r.artworkUrl100 : null;
+      out.push({ title: title, artist: String(r.artistName || '').trim().slice(0, 80), url: r.previewUrl, art: art });
+    });
+    return out;
+  }
+
+  function songFromDrink(d) {
+    if (!d || !isSongUrl(d.song_url) || !d.song_title) return null;
+    return {
+      title: String(d.song_title), artist: d.song_artist ? String(d.song_artist) : '',
+      url: d.song_url, art: isSongArt(d.song_art) ? d.song_art : null, start: clampSongStart(d.song_start)
+    };
+  }
+
+  function songArg(song) {
+    if (!song || !isSongUrl(song.url) || !song.title) return null;
+    return {
+      title: String(song.title).slice(0, 80), artist: String(song.artist || '').slice(0, 80),
+      url: song.url, art: isSongArt(song.art) ? song.art : null, start: clampSongStart(song.start)
+    };
+  }
+
+  function songLabel(song) {
+    if (!song) return '';
+    return song.artist ? song.title + ' · ' + song.artist : song.title;
+  }
+
+  function songTime(sec) {
+    var n = Math.max(0, Math.round(Number(sec) || 0));
+    return Math.floor(n / 60) + ':' + (n % 60 < 10 ? '0' : '') + (n % 60);
+  }
+
   function maxVolumeMl(cat) {
     var c = categoryByKey(cat);
     return c && c.maxMl ? c.maxMl : 2000;
@@ -674,7 +733,7 @@
     };
   }
 
-  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -823,6 +882,17 @@
     dayShift: dayShift,
     computeStats: computeStats,
     maxVolumeMl: maxVolumeMl,
+    SONG_CLIP_S: SONG_CLIP_S,
+    SONG_MAX_START: SONG_MAX_START,
+    isSongUrl: isSongUrl,
+    isSongArt: isSongArt,
+    clampSongStart: clampSongStart,
+    itunesSearchUrl: itunesSearchUrl,
+    parseItunes: parseItunes,
+    songFromDrink: songFromDrink,
+    songArg: songArg,
+    songLabel: songLabel,
+    songTime: songTime,
     volumeTooBigMessage: volumeTooBigMessage,
     STREAK_MIN_POINTS: STREAK_MIN_POINTS,
     STREAK_WINDOW_S: STREAK_WINDOW_S,
