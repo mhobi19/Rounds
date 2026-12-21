@@ -508,7 +508,8 @@
     var withLoc = 0, without = 0;
     (state.mapDrinks || []).forEach(function (d) { if (d.lat == null) without++; else withLoc++; });
     return '<div class="mapwrap">' +
-      '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
+      '<div class="map-header"><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
+      '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div></div>' +
       '<div id="map" class="map" role="region" aria-label="Karte"></div>' +
       '<p class="tiny muted center maphint">' + withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '') + '</p>' +
     '</div>';

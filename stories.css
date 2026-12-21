@@ -83,3 +83,20 @@
 .rs-gallery-cover:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#1c1020ed,transparent 95%);z-index:-1}
 .rs-gallery-cover span{display:grid;gap:3px;overflow-wrap:anywhere}
 .rs-gallery-cover small{color:#f6c66e;font-size:12px}
+
+/* Kartenfilter und Social Map bleiben oberhalb der Karte im normalen Layout. */
+.mapwrap .map-header{position:relative;z-index:4;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 14px;background:var(--s1,#21141e);border-bottom:1px solid var(--line,#503442);flex:none}
+.mapwrap .map-header .maptools{position:static;inset:auto;padding:0;pointer-events:auto;min-width:0;flex:0 1 300px}
+.mapwrap .map-header .maptools .seg{width:100%;max-width:none;margin:0;box-shadow:none}
+.mapwrap .map-header .rs-launches{margin:0;flex:none}
+.mapwrap .map-header .rs-launch{white-space:nowrap;min-height:44px}
+@media(max-width:480px){
+  .mapwrap .map-header{gap:7px;padding:8px 10px}
+  .mapwrap .map-header .maptools{flex:1}
+  .mapwrap .map-header .seg button{padding:8px 5px;font-size:14px;min-width:0}
+  .mapwrap .map-header .rs-launch{padding:8px 10px;font-size:14px;gap:5px}
+}
+@media(max-width:340px){
+  .mapwrap .map-header{flex-wrap:wrap}
+  .mapwrap .map-header .maptools{flex:1 1 100%}
+}
