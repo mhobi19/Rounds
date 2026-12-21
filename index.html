@@ -783,7 +783,6 @@ input[type=checkbox][aria-invalid=true]{outline:2px solid var(--bad-50);outline-
 html,body{
   background:radial-gradient(110% 38% at 50% -8%,rgba(255,255,255,.035),transparent 70%),var(--bg);background-attachment:fixed;
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-#bg{display:none}
 
 /* Flächen: flach, feine Linie, keine Verläufe, kein Leuchten */
 .card,.row,.post,.fold,.mcard,.lg-form,.preview{background:var(--s1);background-color:var(--s1);box-shadow:none;border-color:var(--line);-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -1271,6 +1270,27 @@ input:not([type=checkbox]),select,textarea{font-size:16px}
 .song-play{min-width:128px}
 @media (prefers-reduced-motion:reduce){.cat,.cat-art,.song-try,.gauge i,.wave-head{transition:none}}
 /*D13END*/
+/*D14START*/
+#bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:transparent;transition:opacity .5s ease}
+#bg[hidden]{display:none}
+#bg::before{display:none}
+#bg canvas{position:absolute;left:-6%;top:-3%;width:112%;height:106%;transition:opacity .35s ease,transform .8s cubic-bezier(.2,.9,.25,1);will-change:transform}
+#bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(18,8,13,.55) 0,rgba(18,8,13,.4) 30%,rgba(18,8,13,.52) 65%,rgba(18,8,13,.84) 100%);background:linear-gradient(180deg,oklch(.14 .02 20/.55) 0,oklch(.14 .02 20/.4) 30%,oklch(.14 .02 20/.52) 65%,oklch(.14 .02 20/.84) 100%)}
+body[data-scene=auth] #bg{opacity:0}
+body[data-scene=rank] #bg canvas{transform:translate3d(18px,0,0)}
+body[data-scene=feed] #bg canvas{transform:translate3d(6px,0,0)}
+body[data-scene=map] #bg canvas{transform:translate3d(-6px,0,0)}
+body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
+.bgpick{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 10px;margin:0 -2px;scrollbar-width:none;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.bgpick::-webkit-scrollbar{display:none}
+.bgp{flex:0 0 72px;display:flex;flex-direction:column;gap:6px;padding:0;border:0;background:transparent;color:var(--mut);font-size:12px;line-height:1.2;font-weight:600;text-align:left;cursor:pointer;scroll-snap-align:start}
+.bgp canvas{display:block;width:72px;height:128px;border-radius:12px;border:1px solid var(--line);background:var(--s1);transition:transform .24s cubic-bezier(.34,1.56,.64,1),border-color .2s}
+.bgp:active canvas{transform:scale(.96)}
+.bgp[aria-checked=true]{color:var(--gold)}
+.bgp[aria-checked=true] canvas{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold-30)}
+.bgp:focus-visible canvas{outline:2px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){#bg,#bg canvas,.bgp canvas{transition:none}}
+/*D14END*/
 </style>
 </head>
 <body>
@@ -1335,26 +1355,7 @@ input:not([type=checkbox]),select,textarea{font-size:16px}
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
 </svg>
 
-<div id="bg" aria-hidden="true">
-  <i class="beam b1"></i><i class="beam b2"></i><i class="beam b3"></i>
-  <i class="bk g" style="--x:57%;--y:75%;--s:72px;--t:54s;--d:-32s;--dx:25px;--dy:-36px;--o:0.13;--b:6px"></i>
-  <i class="bk g" style="--x:60%;--y:84%;--s:96px;--t:37s;--d:-6s;--dx:7px;--dy:-22px;--o:0.12;--b:6px"></i>
-  <i class="bk v" style="--x:88%;--y:85%;--s:28px;--t:51s;--d:-28s;--dx:33px;--dy:34px;--o:0.19;--b:1px"></i>
-  <i class="bk w" style="--x:79%;--y:5%;--s:96px;--t:30s;--d:-1s;--dx:-46px;--dy:-36px;--o:0.22;--b:6px"></i>
-  <i class="bk v" style="--x:3%;--y:63%;--s:56px;--t:54s;--d:-37s;--dx:-25px;--dy:6px;--o:0.13;--b:2px"></i>
-  <i class="bk g" style="--x:63%;--y:4%;--s:128px;--t:31s;--d:-29s;--dx:33px;--dy:-25px;--o:0.16;--b:6px"></i>
-  <i class="bk g" style="--x:10%;--y:36%;--s:56px;--t:40s;--d:-32s;--dx:-14px;--dy:-57px;--o:0.11;--b:0px"></i>
-  <i class="bk g" style="--x:51%;--y:17%;--s:56px;--t:50s;--d:-4s;--dx:-48px;--dy:48px;--o:0.2;--b:1px"></i>
-  <i class="bk v" style="--x:26%;--y:10%;--s:72px;--t:50s;--d:-45s;--dx:0px;--dy:-7px;--o:0.11;--b:1px"></i>
-  <i class="bk w" style="--x:86%;--y:38%;--s:56px;--t:31s;--d:-19s;--dx:-8px;--dy:-59px;--o:0.23;--b:0px"></i>
-  <i class="bk v" style="--x:17%;--y:35%;--s:128px;--t:32s;--d:0s;--dx:-43px;--dy:-1px;--o:0.21;--b:1px"></i>
-  <i class="bk g" style="--x:87%;--y:75%;--s:40px;--t:54s;--d:-32s;--dx:-26px;--dy:33px;--o:0.21;--b:4px"></i>
-  <i class="bk g" style="--x:82%;--y:53%;--s:28px;--t:51s;--d:-26s;--dx:-23px;--dy:-60px;--o:0.14;--b:6px"></i>
-  <i class="bk g" style="--x:38%;--y:6%;--s:40px;--t:37s;--d:-25s;--dx:27px;--dy:22px;--o:0.18;--b:0px"></i>
-  <i class="bk v" style="--x:18%;--y:31%;--s:72px;--t:42s;--d:0s;--dx:48px;--dy:18px;--o:0.15;--b:2px"></i>
-  <i class="bk w" style="--x:49%;--y:13%;--s:28px;--t:31s;--d:-13s;--dx:24px;--dy:21px;--o:0.13;--b:6px"></i>
-  <i class="grain"></i>
-</div>
+<div id="bg" aria-hidden="true" hidden><canvas id="bg-art"></canvas></div>
 
 <div id="boot">Lädt…</div>
 
@@ -1409,6 +1410,7 @@ input:not([type=checkbox]),select,textarea{font-size:16px}
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.js"></script>
 <script src="logic.js"></script>
+<script src="bg.js"></script>
 <script src="views.js"></script>
 <script src="dots.js"></script>
 <script src="queue.js"></script>

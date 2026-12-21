@@ -2,11 +2,11 @@
    Alles, was von Nutzern kommt (Namen, Getränke), läuft durch esc(). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./logic.js'));
+    module.exports = factory(require('./logic.js'), require('./bg.js'));
   } else {
-    root.RundeViews = factory(root.RundeLogic);
+    root.RundeViews = factory(root.RundeLogic, root.RoundsBg);
   }
-})(typeof self !== 'undefined' ? self : this, function (Logic) {
+})(typeof self !== 'undefined' ? self : this, function (Logic, Bg) {
   'use strict';
 
   var esc = Logic.esc;
@@ -510,6 +510,18 @@
     var lgTxt = g.alcohol_limit_g == null ? '' : fmt(g.alcohol_limit_g);
     var prefs = state.prefs || { camera: 'auto', geo: 'auto' };
 
+    var bgSec = '';
+    if (Bg) {
+      var bgCur = Bg.has(prefs.bg) ? prefs.bg : Bg.DEFAULT;
+      bgSec = '<section class="gsec"><h3>Hintergrund</h3>' +
+        '<div class="bgpick" role="radiogroup" aria-label="Hintergrund">' +
+        Bg.THEMES.map(function (t) {
+          return '<button type="button" class="bgp" role="radio" aria-checked="' + (t.id === bgCur ? 'true' : 'false') + '" data-action="bg-set" data-bg="' + t.id + '">' +
+            '<canvas data-bgthumb="' + t.id + '" aria-hidden="true"></canvas><span>' + esc(t.name) + '</span></button>';
+        }).join('') +
+        '</div><p class="tiny muted">Gilt nur auf diesem Gerät.</p></section>';
+    }
+
     var hero = '<div class="gh"><div class="gh-top">' +
       '<span class="gh-av" style="--c:' + Logic.colorFor(g.id) + '">' + esc(Logic.initial(g.name)) + '</span>' +
       '<div class="gh-t"><h2 class="gh-name">' + esc(g.name) + '</h2>' +
@@ -583,6 +595,7 @@
         '<section class="gsec"><h3>Mitglieder <span class="count">' + members.length + '</span></h3>' + memberList + '</section>' +
         '<section class="gsec"><h3>Limits für den Abend</h3>' + rulesBody + '</section>' +
         '<section class="gsec"><h3>Streak-Bonus</h3>' + streakBody + '</section>' +
+        bgSec +
         '<section class="gsec"><h3>Dein Profil</h3>' +
           '<form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +

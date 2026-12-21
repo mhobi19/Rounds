@@ -54,7 +54,7 @@
   };
 
   function loadPrefs() {
-    var d = { camera: 'auto', geo: 'auto', sound: 'on', songs: 'on' };
+    var d = { camera: 'auto', geo: 'auto', sound: 'on', songs: 'on', bg: window.RoundsBg ? window.RoundsBg.DEFAULT : 'aus' };
     try {
       if (!localStorage.getItem(PREF_KEY) && Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints })) d.camera = 'system';
     } catch (e) { logError('Standard-Kamera', e); }
@@ -66,6 +66,7 @@
         if (o.geo === 'off') d.geo = 'off';
         if (o.sound === 'off') d.sound = 'off';
         if (o.songs === 'off') d.songs = 'off';
+        if (window.RoundsBg && window.RoundsBg.has(o.bg)) d.bg = o.bg;
       }
     } catch (e) { logError('Geräte-Einstellungen lesen', e); }
     return d;
@@ -156,6 +157,7 @@
 
   async function init() {
     state.prefs = loadPrefs();
+    startBackground();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('sw.js').catch(function (e) { logError('Service Worker', e); });
     }
@@ -1129,11 +1131,40 @@
     }
     hydratePhotos(view);
     paintBars(view, !soft && !reducedMotion());
+    paintBgThumbs(view);
     if (!soft) motionIn(view);
     if (state.tab === 'feed' && state.feedMode === 'gallery') {
       var onChip = view.querySelector('.gal-days .chip.on');
       if (onChip && onChip.scrollIntoView) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
     }
+  }
+
+  var bgCtl = null;
+  function startBackground() {
+    try {
+      var B = window.RoundsBg, wrap = $('bg'), cv = $('bg-art');
+      if (!B || !wrap || !cv) return;
+      bgCtl = B.mount(wrap, cv, B.has(state.prefs.bg) ? state.prefs.bg : B.DEFAULT);
+    } catch (e) { logError('Hintergrund', e); }
+  }
+
+  function setBg(id) {
+    var B = window.RoundsBg;
+    if (!B || !B.has(id)) return;
+    state.prefs.bg = id;
+    savePrefs();
+    try { if (bgCtl) bgCtl.set(id); } catch (e) { logError('Hintergrund wechseln', e); }
+    Array.prototype.forEach.call(document.querySelectorAll('.bgp[data-bg]'), function (b) {
+      b.setAttribute('aria-checked', b.getAttribute('data-bg') === id ? 'true' : 'false');
+    });
+  }
+
+  function paintBgThumbs(root) {
+    try {
+      var B = window.RoundsBg;
+      if (!B) return;
+      Array.prototype.forEach.call(root.querySelectorAll('canvas[data-bgthumb]'), function (cv) { B.thumb(cv, cv.getAttribute('data-bgthumb')); });
+    } catch (e) { logError('Hintergrund-Vorschau', e); }
   }
 
   function paintBars(root, animate) {
@@ -1214,7 +1245,7 @@
       el.innerHTML = target === 'map' ? MAP_GHOST : tabHtml(target);
       Array.prototype.forEach.call(el.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
       view.parentNode.insertBefore(el, view.nextSibling);
-      if (target !== 'map') { hydratePhotos(el); paintBars(el, false); }
+      if (target !== 'map') { hydratePhotos(el); paintBars(el, false); paintBgThumbs(el); }
       return { el: el, target: target, dir: dir };
     }
 
@@ -3189,6 +3220,7 @@
       if (snd.playing && snd.source === 'try' && snd.song && snd.song.url === r.url) { stopSong(); return; }
       playSong({ title: r.title, artist: r.artist, url: r.url, start: 0 }, 'try');
     },
+    'bg-set': function (t) { setBg(t.getAttribute('data-bg')); },
     'song-search': songSearch,
     'song-pick': function (t) {
       var ls = state.log; if (!ls) return;
