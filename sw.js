@@ -1,64 +1,53 @@
-/* Runde – Service Worker: App-Dateien offline verfügbar halten, immer zuerst online prüfen. */
-var VERSION = 'runde-v39';
+/* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
+var VERSION = 'runde-v40';
+var SCOPE = new URL(self.registration.scope).pathname;
+var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
-  './', 'index.html', 'app.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'config.js',
-  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
+  './', 'index.html', 'app.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js',
+  'stories-core.js', 'stories-ui.js', 'stories.css', 'manifest.webmanifest',
+  'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'og.jpg'
 ];
-
 var LIBS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'
 ];
-
 self.addEventListener('install', function (e) {
-  e.waitUntil(
-    caches.open(VERSION).then(function (c) {
-      var libs = Promise.all(LIBS.map(function (u) {
-        return fetch(u, { mode: 'no-cors' }).then(function (r) { return c.put(u, r); }).catch(function () { return null; });
-      }));
-      return Promise.all([c.addAll(SHELL), libs]);
-    }).then(function () { return self.skipWaiting(); })
-  );
+  e.waitUntil(caches.open(CACHE_NAME).then(function (c) {
+    var optional = ['config.js'].concat(LIBS).map(function (u) {
+      return fetch(u, { mode: u.indexOf('https:') === 0 ? 'no-cors' : 'same-origin' })
+        .then(function (r) { if (r.ok || r.type === 'opaque') return c.put(u, r); })
+        .catch(function () {});
+    });
+    return Promise.all([c.addAll(SHELL)].concat(optional));
+  }).then(function () { return self.skipWaiting(); }));
 });
-
 self.addEventListener('activate', function (e) {
-  e.waitUntil(
-    caches.keys()
-      .then(function (keys) { return Promise.all(keys.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); })); })
-      .then(function () { return self.clients.claim(); })
-  );
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) {
+      return k.endsWith('@' + SCOPE) && /^runde-v\d+@/.test(k) && k !== CACHE_NAME;
+    }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
 });
-
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
-  if (url.hostname === 'cdn.jsdelivr.net') {
-    e.respondWith(
-      caches.open(VERSION).then(function (c) {
-        return c.match(req).then(function (hit) {
-          var net = fetch(req).then(function (res) {
-            if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone());
-            return res;
-          });
-          if (hit) { net.catch(function () { return null; }); return hit; }
-          return net;
-        });
-      })
-    );
-    return;
-  }
-  if (url.origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(req, { cache: 'no-cache' }).then(function (res) {
-      if (res && res.ok) {
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put(req, copy); });
-      }
+  var lib = LIBS.indexOf(url.href) !== -1;
+  var local = url.origin === self.location.origin && url.pathname.indexOf(SCOPE) === 0;
+  if (!lib && !local) return;
+  var relative = local ? url.pathname.slice(SCOPE.length) : '';
+  if (!lib && !req.mode.match(/^navigate$/) && SHELL.indexOf(relative) === -1 && relative !== 'config.js') return;
+  e.respondWith(caches.open(CACHE_NAME).then(function (c) {
+    return fetch(req, { cache: 'no-cache' }).then(function (res) {
+      if (res.ok || res.type === 'opaque') c.put(req, res.clone()).catch(function () {});
       return res;
     }).catch(function () {
-      return caches.match(req).then(function (r) { return r || caches.match('index.html'); });
-    })
-  );
+      return c.match(req).then(function (hit) {
+        if (hit) return hit;
+        if (req.mode === 'navigate') return c.match('index.html');
+        return Response.error();
+      });
+    });
+  }));
 });

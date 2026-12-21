@@ -20,7 +20,7 @@
     tab: 'rank', period: 'heute', mapPeriod: 'woche',
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
-    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, wr: null, chat: null, unread: 0
+    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0
   };
   var CACHE_KEY = 'runde_cache';
   var flushing = false;
@@ -54,7 +54,7 @@
   };
 
   function loadPrefs() {
-    var d = { camera: 'auto', geo: 'auto', sound: 'on', songs: 'on', bg: window.RoundsBg ? window.RoundsBg.DEFAULT : 'aus' };
+    var d = { camera: 'auto', geo: 'off', geoConsentVersion: 1, sound: 'on', songs: 'on', bg: window.RoundsBg ? window.RoundsBg.DEFAULT : 'aus' };
     try {
       if (!localStorage.getItem(PREF_KEY) && Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints })) d.camera = 'system';
     } catch (e) { logError('Standard-Kamera', e); }
@@ -63,7 +63,7 @@
       if (raw) {
         var o = JSON.parse(raw);
         if (o.camera === 'system') d.camera = 'system';
-        if (o.geo === 'off') d.geo = 'off';
+        if (o.geo === 'auto' && o.geoConsentVersion === 1) d.geo = 'auto';
         if (o.sound === 'off') d.sound = 'off';
         if (o.songs === 'off') d.songs = 'off';
         if (window.RoundsBg && window.RoundsBg.has(o.bg)) d.bg = o.bg;
@@ -853,6 +853,13 @@
       if (r.error) throw r.error;
       if (!state.group || state.group.id !== gid) return;
       state.galDrinks = r.data || [];
+      if (window.RoundsStories) {
+        window.RoundsStories.galleryCovers(sb, gid).then(function (covers) {
+          if (!state.group || state.group.id !== gid) return;
+          state.galMemories = covers;
+          if (state.tab === 'feed' && state.feedMode === 'gallery') render(true);
+        }).catch(function () {});
+      }
     } catch (e) {
       logError('Galerie laden', e);
       state.galError = humanError(e);
@@ -932,13 +939,14 @@
   }
 
   async function setGroup(id) {
+    if (window.RoundsStories) window.RoundsStories.close();
     var g = state.groups.filter(function (x) { return x.id === id; })[0];
     if (!g) return;
     state.group = g;
     try { localStorage.setItem('runde_group', g.id); } catch (e) { logError('localStorage schreiben', e); }
     state.members = []; state.drinks = []; state.board = []; state.mapDrinks = [];
     state.statsDrinks = null; state.statsError = null;
-    state.galDrinks = null; state.galDay = null; state.galError = null;
+    state.galDrinks = null; state.galMemories = null; state.galDay = null; state.galError = null;
     state.today = { points: 0, grams: 0, count: 0 };
     if (state.chat) closeSheet();
     state.unread = 0;
@@ -1227,6 +1235,7 @@
       Array.prototype.forEach.call(view.querySelectorAll('.gal-grid.flip'), function (g) { g.classList.remove('flip'); });
     }
     hydratePhotos(view);
+    if (window.RoundsStories) window.RoundsStories.hydrateGallery(view);
     paintBars(view, !soft && !reducedMotion());
     paintBgThumbs(view);
     if (!soft) motionIn(view);
@@ -2736,7 +2745,8 @@
     btn.textContent = 'Speichere…';
     setMsg('log-msg', '');
     var gid = state.group.id;
-    var geo = ls.geo && ls.geo.status === 'ok' ? ls.geo : null;
+    var shareGeo = $('geo-share');
+    var geo = ls.geo && ls.geo.status === 'ok' && shareGeo && shareGeo.checked ? ls.geo : null;
     var taken = new Date();
     var item = {
       id: uuid(),
@@ -3117,7 +3127,7 @@
     try { localStorage.removeItem('runde_group'); } catch (e) { logError('localStorage entfernen', e); }
     state.members = []; state.drinks = []; state.board = []; state.mapDrinks = [];
     state.today = { points: 0, grams: 0, count: 0 };
-    state.statsDrinks = null; state.galDrinks = null; state.galDay = null;
+    state.statsDrinks = null; state.galDrinks = null; state.galMemories = null; state.galDay = null;
     state.group = null;
     await loadGroups();
     state.group = state.groups[0] || null;
@@ -3497,6 +3507,7 @@
       var out = await sb.auth.signOut({ scope: 'local' });
       if (out.error) logError('Abmelden nach Kontolöschung', out.error);
       flushing = false;
+      if (window.RoundsStories) window.RoundsStories.reset();
       state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
       state.authMode = 'login';
       showAuth();
@@ -3505,6 +3516,7 @@
     'logout': async function () {
       var r = await sb.auth.signOut();
       if (r.error) logError('Abmelden', r.error);
+      if (window.RoundsStories) window.RoundsStories.reset();
       state.session = null; state.uid = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
       clearCache();
       showAuth();
@@ -3748,6 +3760,10 @@
       logError('Unbehandelter Fehler', e.reason);
     });
   }
+
+  if (window.RoundsStories) window.RoundsStories.setContext(function () {
+    return { sb: sb, uid: state.uid, group: state.group, groups: state.groups, offline: state.offline, toast: toast };
+  });
 
   init().catch(function (e) {
     logError('Start', e);

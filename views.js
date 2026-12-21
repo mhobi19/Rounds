@@ -256,7 +256,7 @@
   }
 
   function statsView(state) {
-    var head = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'stats') + seg('period', 'period', PERIODS, state.period);
+    var head = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'stats') + seg('period', 'period', PERIODS, state.period) + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
     if (state.statsError) return head + '<div class="empty">' + esc(state.statsError) + '<br><button class="btn" data-action="reload-stats">Erneut laden</button></div></div>';
     if (!state.statsDrinks) return head + '<div class="empty">Lade Statistik…</div></div>';
     var st = Logic.computeStats(state.statsDrinks, state.uid, state.period, state.now || new Date(), (state.members || []).length || 1);
@@ -437,6 +437,16 @@
 
   var FEED_MODES = [{ value: 'feed', label: 'Verlauf' }, { value: 'gallery', label: 'Galerie' }];
 
+  function galleryStoryCovers(state) {
+    var list = state.galMemories || [];
+    if (!list.length) return '';
+    return '<section class="rs-gallery"><h3>Abend-Cover</h3><div class="rs-gallery-strip">' + list.map(function(n) {
+      return '<button type="button" class="rs-gallery-cover" data-story-open="archive" data-story-day="' + esc(n.party_day) + '">' +
+        (n.photo ? '<img alt="" loading="lazy" data-story-bucket="' + esc(n.photo[0]) + '" data-story-photo="' + esc(n.photo[1]) + '">' : '') +
+        '<span><small>' + esc(n.party_day) + '</small><b>' + esc(n.title) + '</b></span></button>';
+    }).join('') + '</div></section>';
+  }
+
   /* ---------- Abend-Galerie ---------- */
   function galleryView(state) {
     var head = seg('feedmode', 'mode', FEED_MODES, 'gallery');
@@ -445,7 +455,7 @@
     if (!state.galDrinks) return '<div class="stack">' + head + '<div class="empty">Lade Galerie…</div></div>';
     var members = (state.members || []).length || 1;
     var days = Logic.galleryDays(state.galDrinks, members);
-    if (!days.length) return '<div class="stack">' + head + emptyBlock(['foto'], 'Noch keine Fotos.', 'Jedes Getränk mit Foto landet hier.') + '</div>';
+    if (!days.length) return '<div class="stack">' + head + galleryStoryCovers(state) + emptyBlock(['foto'], 'Noch keine Fotos.', 'Jedes Getränk mit Foto landet hier.') + '</div>';
     var today = Logic.partyDay(state.now || new Date());
     var sel = Logic.galleryPick(days, state.galDay);
     var items = Logic.galleryItems(state.galDrinks, sel, members);
@@ -463,15 +473,19 @@
         (Logic.songFromDrink(d) ? '<span class="gal-note">' + icon('note') + '</span>' : '') +
         '<span class="av sm gal-by" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span></button>';
     }).join('');
-    return '<div class="stack">' + head + chips +
+    return '<div class="stack">' + head + galleryStoryCovers(state) + chips +
       '<p class="gal-sum"><b>' + esc(Logic.dayLabel(sel, today)) + '</b> · ' + items.length + (items.length === 1 ? ' Foto' : ' Fotos') + ' von ' + np + (np === 1 ? ' Person' : ' Personen') + '</p>' +
       '<div class="gal-grid flip">' + tiles + '</div>' +
       '<p class="tiny muted center">Alle Mitglieder der Gruppe sehen diese Fotos. Angezweifelte Fotos fehlen hier.</p></div>';
   }
 
+  function storyLink(page, label) {
+    return '<button type="button" class="rs-launch" data-story-open="' + page + '">' + esc(label) + ' <span aria-hidden="true">↗</span></button>';
+  }
+
   function feedView(state) {
-    if (state.feedMode === 'gallery') return galleryView(state);
-    var modeSeg = seg('feedmode', 'mode', FEED_MODES, 'feed');
+    if (state.feedMode === 'gallery') return '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>' + galleryView(state);
+    var modeSeg = seg('feedmode', 'mode', FEED_MODES, 'feed') + '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>';
     var list = state.drinks || [];
     var gidNow = state.group ? state.group.id : null;
     var pend = (state.pending || []).filter(function (i) { return !i.failed && i.groupId === gidNow; });
@@ -494,7 +508,7 @@
     var withLoc = 0, without = 0;
     (state.mapDrinks || []).forEach(function (d) { if (d.lat == null) without++; else withLoc++; });
     return '<div class="mapwrap">' +
-      '<div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
+      '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
       '<div id="map" class="map" role="region" aria-label="Karte"></div>' +
       '<p class="tiny muted center maphint">' + withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '') + '</p>' +
     '</div>';
@@ -662,6 +676,7 @@
 
     if (kind === 'profile') {
       return gsheet('Mein Profil & Gerät',
+        '<div class="rs-launches">' + storyLink('personal', 'Meine Erinnerungen') + '</div>' +
         '<section class="gsec"><h3>Name</h3>' +
           '<form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +
@@ -671,7 +686,7 @@
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
-            '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Automatisch erfassen</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
+            '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Standortabfrage anbieten</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
         '</section>' +
@@ -752,7 +767,8 @@
 
   function geoLine(geo) {
     var s = geo && geo.status;
-    if (s === 'ok') return '<span class="dot ok"></span>Standort erfasst';
+    if (s === 'ok') return '<span class="dot ok"></span>Standort erfasst' +
+      '<label class="check"><input id="geo-share" type="checkbox"><span>Standort mit der Gruppe teilen</span></label>';
     if (s === 'pending') return '<span class="dot wait"></span>Standort wird ermittelt…';
     if (s === 'off') return '<span class="dot bad"></span>Standort aus. Das Getränk erscheint nicht auf der Karte. Einstellung unter Gruppe.';
     if (s === 'denied') return '<span class="dot bad"></span>Standort nicht erlaubt. Das Getränk erscheint nicht auf der Karte.';
