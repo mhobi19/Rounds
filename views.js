@@ -44,6 +44,31 @@
   /* ---------- Anmeldung ---------- */
   function authView(mode) {
     var signup = mode === 'signup';
+    var head = '<div class="auth-card lg">' +
+      '<div class="dots-hero" aria-hidden="true"><canvas id="dots-hero"></canvas></div>' +
+      '<h1>Rounds</h1>';
+    if (mode === 'forgot') {
+      return head +
+        '<p class="muted center">Wir schicken dir einen Link per E-Mail. Damit legst du ein neues Passwort fest.</p>' +
+        '<form id="forgot-form" class="lg-form" novalidate>' +
+          '<label>E-Mail<input name="email" type="email" autocomplete="email" inputmode="email" placeholder="du@beispiel.de"></label>' +
+          '<button class="btn primary wide" type="submit">Link senden</button>' +
+          '<p class="msg" id="auth-msg" role="alert"></p>' +
+          '<button type="button" class="btn ghost wide" data-action="auth-mode" data-mode="login">Zurück zur Anmeldung</button>' +
+        '</form>' +
+      '</div>';
+    }
+    if (mode === 'recover') {
+      return head +
+        '<p class="muted center">Lege ein neues Passwort fest.</p>' +
+        '<form id="recover-form" class="lg-form" novalidate>' +
+          '<label>Neues Passwort<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="mindestens 8 Zeichen"></label>' +
+          '<label>Noch einmal<input name="password2" type="password" minlength="8" autocomplete="new-password"></label>' +
+          '<button class="btn primary wide" type="submit">Passwort speichern</button>' +
+          '<p class="msg" id="auth-msg" role="alert"></p>' +
+        '</form>' +
+      '</div>';
+    }
     return '' +
       '<div class="auth-card lg">' +
         '<div class="dots-hero" aria-hidden="true"><canvas id="dots-hero"></canvas></div>' +
@@ -59,6 +84,7 @@
           (signup ? '<label class="check"><input type="checkbox" name="adult"><span>Ich bin mindestens 18 Jahre alt.</span></label>' : '') +
           '<button class="btn primary wide" type="submit">' + (signup ? 'Konto erstellen' : 'Anmelden') + '</button>' +
           '<p class="msg" id="auth-msg" role="alert"></p>' +
+          (signup ? '' : '<button type="button" class="linkbtn" data-action="auth-forgot">Passwort vergessen?</button>') +
         '</form>' +
       '</div>';
   }
@@ -498,136 +524,188 @@
       '<span class="tile-l">' + esc(label) + '</span></div>';
   }
 
-  function groupView(state) {
-    var g = state.group;
-    var isAdmin = g.role === 'admin';
-    var members = (state.members || []).slice().sort(function (a, b) {
+  function sortedMembers(state) {
+    return (state.members || []).slice().sort(function (a, b) {
       var an = a.profiles ? a.profiles.display_name : '';
       var bn = b.profiles ? b.profiles.display_name : '';
       return an.localeCompare(bn, 'de');
     });
-    var lpTxt = g.daily_limit == null ? '' : fmt(g.daily_limit);
-    var lgTxt = g.alcohol_limit_g == null ? '' : fmt(g.alcohol_limit_g);
-    var prefs = state.prefs || { camera: 'auto', geo: 'auto' };
+  }
 
-    var bgSec = '';
-    if (Bg) {
-      var bgCur = Bg.has(prefs.bg) ? prefs.bg : Bg.DEFAULT;
-      bgSec = '<section class="gsec"><h3>Hintergrund</h3>' +
-        '<div class="bgpick" role="radiogroup" aria-label="Hintergrund">' +
-        Bg.THEMES.map(function (t) {
-          return '<button type="button" class="bgp" role="radio" aria-checked="' + (t.id === bgCur ? 'true' : 'false') + '" data-action="bg-set" data-bg="' + t.id + '">' +
-            '<canvas data-bgthumb="' + t.id + '" aria-hidden="true"></canvas><span>' + esc(t.name) + '</span></button>';
-        }).join('') +
-        '</div><p class="tiny muted">Gilt nur auf diesem Gerät.</p></section>';
-    }
+  function memberName(m) { return m.profiles ? m.profiles.display_name : '?'; }
 
-    var hero = '<div class="gh"><div class="gh-top">' +
-      '<span class="gh-av" style="--c:' + Logic.colorFor(g.id) + '">' + esc(Logic.initial(g.name)) + '</span>' +
-      '<div class="gh-t"><h2 class="gh-name">' + esc(g.name) + '</h2>' +
-      '<span class="gh-meta">' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + (isAdmin ? ' · du bist Admin' : '') + '</span></div></div>' +
-      (isAdmin
-        ? '<details class="fold" id="rename-fold"' + (state.renameOpen ? ' open' : '') + '><summary>Gruppenname ändern</summary>' +
-            '<form id="groupname-form" class="inline-form" novalidate>' +
-              '<input name="name" type="text" maxlength="40" value="' + esc(g.name) + '" aria-label="Neuer Gruppenname">' +
-              '<button class="btn" type="submit">Speichern</button>' +
-            '</form><p class="msg" id="rename-msg" role="alert"></p></details>'
-        : '') +
-    '</div>';
-
-    var code = '<div class="ticket">' +
-      '<div class="ticket-l">Einladungscode</div>' +
-      '<div class="code">' + String(g.invite_code).split('').map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>' +
-      '<div class="row-btns">' +
-        '<button class="btn" data-action="copy-code">' + icon('copy') + 'Kopieren</button>' +
-        '<button class="btn" data-action="share-code">' + icon('share') + 'Teilen</button>' +
-      '</div>' +
-      '<p class="tiny muted">Wer den Code hat, sieht Fotos und Orte der Gruppe. Gib ihn nur an Freunde.</p>' +
-    '</div>';
-
-    var memberList = '<div class="mcard"><ul class="members">' + members.map(function (m) {
-      var n = m.profiles ? m.profiles.display_name : '?';
+  function memberListHtml(state, members, isAdmin) {
+    return '<div class="mcard"><ul class="members">' + members.map(function (m) {
+      var n = memberName(m);
       return '<li><span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(n)) + '</span>' +
         '<span class="m-name">' + esc(n) + (m.user_id === state.uid ? ' <em>du</em>' : '') + '</span>' +
         (m.role === 'admin' ? '<span class="badge admin">' + icon('b-sieger') + 'Admin</span>' : '') +
         (isAdmin && m.user_id !== state.uid ? '<button class="icon-btn" data-action="kick" data-user="' + esc(m.user_id) + '" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' entfernen">' + icon('x') + '</button>' : '') + '</li>';
     }).join('') + '</ul></div>';
+  }
 
-    var rules = '<div class="tiles">' + ruleTile('Punkte pro Abend', lpTxt) + ruleTile('Alkohol pro Abend', lgTxt, lgTxt ? 'g' : '') + '</div>';
-    var rulesBody = rules;
-    if (isAdmin) {
-      rulesBody += '<details class="fold" id="admin-fold"' + (state.adminOpen ? ' open' : '') + '><summary>Limits ändern</summary>' +
-        '<form id="limits-form" class="limits-form" novalidate>' +
-          '<label>Punkte-Limit pro Abend<input name="points" type="text" inputmode="decimal" value="' + esc(lpTxt) + '" placeholder="kein Limit"></label>' +
-          '<label>Alkohol-Obergrenze in g Reinalkohol<input name="grams" type="text" inputmode="decimal" value="' + esc(lgTxt) + '" placeholder="kein Limit"></label>' +
-          '<p class="tiny muted">Frei wählbar. Feld leer lassen = kein Limit.</p>' +
-          '<button class="btn" type="submit">Limits speichern</button>' +
-        '</form></details>';
-    } else {
-      rulesBody += '<p class="tiny muted">Nur Admins ändern die Limits.</p>';
-    }
-    rulesBody += '<details class="fold"><summary>So zählen die Punkte</summary>' +
-      '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p></details>';
+  function bgPicker(prefs) {
+    if (!Bg) return '';
+    var cur = Bg.has(prefs.bg) ? prefs.bg : Bg.DEFAULT;
+    return '<section class="gsec"><h3>Hintergrund</h3>' +
+      '<div class="bgpick" role="radiogroup" aria-label="Hintergrund">' +
+      Bg.THEMES.map(function (t) {
+        return '<button type="button" class="bgp" role="radio" aria-checked="' + (t.id === cur ? 'true' : 'false') + '" data-action="bg-set" data-bg="' + t.id + '">' +
+          '<canvas data-bgthumb="' + t.id + '" aria-hidden="true"></canvas><span>' + esc(t.name) + '</span></button>';
+      }).join('') +
+      '</div><p class="tiny muted">Gilt nur auf diesem Gerät.</p></section>';
+  }
 
+  function grow(kind, ic, title, sub, action) {
+    return '<button type="button" class="grow" data-action="' + (action || 'gsheet') + '"' + (action ? '' : ' data-kind="' + kind + '"') + '>' +
+      '<span class="grow-i">' + icon(ic) + '</span>' +
+      '<span class="grow-t"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' + icon('chevron') + '</button>';
+  }
+
+  function groupView(state) {
+    var g = state.group;
+    var isAdmin = g.role === 'admin';
+    var members = sortedMembers(state);
+    var lpTxt = g.daily_limit == null ? '' : fmt(g.daily_limit);
+    var lgTxt = g.alcohol_limit_g == null ? '' : fmt(g.alcohol_limit_g);
     var streakOn = !!g.streak_on;
-    var streakBody = '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' +
-      (isAdmin
-        ? '<button type="button" class="btn wide" data-action="toggle-streak">' + (streakOn ? 'Streak-Bonus ausschalten' : 'Streak-Bonus einschalten') + '</button>'
-        : '<p class="tiny muted">Nur Admins schalten den Streak um.</p>');
+    var canInstall = state.installMode && state.installMode !== 'none';
+    var names = members.slice(0, 2).map(memberName).join(', ') + (members.length > 2 ? ' und ' + (members.length - 2) + ' weitere' : '');
 
-    var manage = isAdmin
-      ? '<details class="fold danger-zone" id="manage-fold"' + (state.manageOpen ? ' open' : '') + '><summary>Gruppe verwalten</summary>' +
-          '<p class="tiny muted">Nur du kannst Mitglieder entfernen und die Gruppe löschen. Nach einem Rauswurf: neuen Code erzeugen, sonst kommt die Person mit dem alten Code wieder rein.</p>' +
-          '<button class="btn wide" data-action="open-wrapped-preview">Rückblick-Vorschau (zum Testen)</button>' +
-          '<p class="tiny muted">Zeigt deinen laufenden Monat. Der echte Rückblick erscheint am letzten Tag des Monats für alle.</p>' +
-          '<button class="btn wide" data-action="export-csv">' + icon('share') + 'Sicherung als Tabelle laden</button>' +
-          '<p class="tiny muted">Alle Getränke deiner Gruppe als CSV-Datei, zum Aufheben oder Öffnen in Excel. Fotos sind nicht dabei.</p>' +
-          '<button class="btn wide" data-action="reset-code">Neuen Einladungscode erzeugen</button>' +
-          '<button class="btn danger wide" data-action="delete-group">Gruppe löschen</button>' +
-        '</details>'
-      : '<div class="leave"><button class="btn danger wide" data-action="leave-group">Gruppe verlassen</button>' +
-          '<p class="tiny muted">Beim Austreten werden deine Getränke und Fotos in dieser Gruppe gelöscht.</p></div>';
+    var hero = '<div class="gh"><div class="gh-top">' +
+      '<span class="gh-av" style="--c:' + Logic.colorFor(g.id) + '">' + esc(Logic.initial(g.name)) + '</span>' +
+      '<div class="gh-t"><h2 class="gh-name">' + esc(g.name) + '</h2>' +
+      '<span class="gh-meta">' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + (isAdmin ? ' · du bist Admin' : '') + '</span></div></div></div>';
+
+    var code = '<div class="coderow"><div class="coderow-t"><span class="coderow-l">Einladungscode</span>' +
+      '<span class="coderow-c">' + esc(g.invite_code) + '</span></div>' +
+      '<button class="icon-btn" data-action="copy-code" aria-label="Code kopieren">' + icon('copy') + '</button>' +
+      '<button class="icon-btn" data-action="share-code" aria-label="Code teilen">' + icon('share') + '</button></div>' +
+      '<p class="tiny muted coderow-n">Wer den Code hat, sieht Fotos und Orte der Gruppe. Nur an Freunde geben.</p>';
+
+    var mrow = '<button type="button" class="mrow" data-action="gsheet" data-kind="members" aria-label="Mitglieder anzeigen">' +
+      '<span class="avs">' + members.slice(0, 5).map(function (m) {
+        return '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>';
+      }).join('') + (members.length > 5 ? '<span class="av sm more">+' + (members.length - 5) + '</span>' : '') + '</span>' +
+      '<span class="grow-t"><b>' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + '</b><small>' + esc(names) + '</small></span>' + icon('chevron') + '</button>';
+
+    var tiles = '<div class="tiles">' + ruleTile('Punkte pro Abend', lpTxt) + ruleTile('Alkohol pro Abend', lgTxt, lgTxt ? 'g' : '') + '</div>' +
+      '<p class="gline"><span>Streak-Bonus</span><b class="' + (streakOn ? 'on' : 'off') + '">' + (streakOn ? 'an' : 'aus') + '</b></p>';
+
+    var rows = '<div class="glist">' +
+      (isAdmin
+        ? grow('manage', 'sliders', 'Gruppe verwalten', 'Name, Limits, Streak, Code, Sicherung')
+        : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
+      grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
+      grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
+      grow('groups', 'plus', 'Weitere Gruppen', 'Beitreten oder erstellen') +
+    '</div>';
 
     return '' +
       '<div class="stack group-view">' +
-        hero +
-        code +
-        '<section class="gsec"><h3>Mitglieder <span class="count">' + members.length + '</span></h3>' + memberList + '</section>' +
-        '<section class="gsec"><h3>Limits für den Abend</h3>' + rulesBody + '</section>' +
-        '<section class="gsec"><h3>Streak-Bonus</h3>' + streakBody + '</section>' +
-        bgSec +
-        '<section class="gsec"><h3>Dein Profil</h3>' +
+        hero + code + mrow + tiles + rows +
+        '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
+      '</div>';
+  }
+
+  function gsheet(title, body) {
+    return '<div class="sheet-card" role="dialog" aria-label="' + esc(title) + '">' +
+      '<header class="sheet-head"><h2>' + esc(title) + '</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="sheet-body">' + body + '</div></div>';
+  }
+
+  function groupSheetView(kind, state) {
+    var g = state.group;
+    if (!g) return '';
+    var isAdmin = g.role === 'admin';
+    var prefs = state.prefs || { camera: 'auto', geo: 'auto' };
+    var members = sortedMembers(state);
+    var lpTxt = g.daily_limit == null ? '' : fmt(g.daily_limit);
+    var lgTxt = g.alcohol_limit_g == null ? '' : fmt(g.alcohol_limit_g);
+    var streakOn = !!g.streak_on;
+
+    if (kind === 'members') {
+      return gsheet('Mitglieder (' + members.length + ')',
+        memberListHtml(state, members, isAdmin) +
+        (isAdmin ? '<p class="tiny muted">Nach einem Rauswurf unter „Gruppe verwalten“ einen neuen Code erzeugen, sonst kommt die Person mit dem alten Code wieder rein.</p>' : ''));
+    }
+
+    if (kind === 'manage' && isAdmin) {
+      return gsheet('Gruppe verwalten',
+        '<section class="gsec"><h3>Name</h3>' +
+          '<form id="groupname-form" class="inline-form" novalidate>' +
+            '<input name="name" type="text" maxlength="40" value="' + esc(g.name) + '" aria-label="Neuer Gruppenname">' +
+            '<button class="btn" type="submit">Speichern</button>' +
+          '</form><p class="msg" id="rename-msg" role="alert"></p></section>' +
+        '<section class="gsec"><h3>Limits pro Abend</h3>' +
+          '<form id="limits-form" class="limits-form" novalidate>' +
+            '<label>Punkte-Limit<input name="points" type="text" inputmode="decimal" value="' + esc(lpTxt) + '" placeholder="kein Limit"></label>' +
+            '<label>Alkohol-Obergrenze in g Reinalkohol<input name="grams" type="text" inputmode="decimal" value="' + esc(lgTxt) + '" placeholder="kein Limit"></label>' +
+            '<p class="tiny muted">Feld leer lassen = kein Limit.</p>' +
+            '<button class="btn" type="submit">Limits speichern</button>' +
+          '</form></section>' +
+        '<section class="gsec"><h3>Streak-Bonus</h3>' +
+          '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Schnelle Folgegetränke zählen mehr, Details unter „Erklärungen“.</p>' +
+          '<button type="button" class="btn wide" data-action="toggle-streak">' + (streakOn ? 'Streak-Bonus ausschalten' : 'Streak-Bonus einschalten') + '</button></section>' +
+        '<section class="gsec"><h3>Einladung</h3>' +
+          '<button class="btn wide" data-action="reset-code">Neuen Einladungscode erzeugen</button>' +
+          '<p class="tiny muted">Der alte Code funktioniert danach nicht mehr.</p></section>' +
+        '<section class="gsec"><h3>Sicherung und Rückblick</h3>' +
+          '<button class="btn wide" data-action="export-csv">' + icon('share') + 'Sicherung als Tabelle laden</button>' +
+          '<p class="tiny muted">Alle Getränke der Gruppe als CSV-Datei, ohne Fotos.</p>' +
+          '<button class="btn wide" data-action="open-wrapped-preview">Rückblick-Vorschau (zum Testen)</button>' +
+          '<p class="tiny muted">Zeigt deinen laufenden Monat. Der echte Rückblick erscheint am letzten Tag des Monats für alle.</p></section>' +
+        '<section class="gsec"><h3>Gefahr</h3>' +
+          '<button class="btn danger wide" data-action="delete-group">Gruppe löschen</button></section>' +
+        '<p class="msg" id="group-msg" role="alert"></p>');
+    }
+
+    if (kind === 'profile') {
+      return gsheet('Mein Profil & Gerät',
+        '<section class="gsec"><h3>Name</h3>' +
           '<form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +
             '<button class="btn" type="submit">Ändern</button>' +
-          '</form>' +
-          '<details class="fold"><summary>Dieses Gerät</summary>' +
+          '</form></section>' +
+        '<section class="gsec"><h3>Dieses Gerät</h3>' +
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Automatisch erfassen</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
-          '</details>' +
+
         '</section>' +
-        (state.installMode && state.installMode !== 'none' ? '<section class="gsec"><h3>App</h3><details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details></section>' : '') +
-        '<section class="gsec"><h3>Weitere Gruppen</h3>' +
-          '<details class="fold"><summary>Beitreten oder erstellen</summary>' +
-            '<form id="join-form" class="inline-form" novalidate>' +
-              '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="one-time-code" placeholder="Code" aria-label="Einladungscode">' +
-              '<button class="btn" type="submit">Beitreten</button>' +
-            '</form>' +
-            '<form id="create-form" class="inline-form" novalidate>' +
-              '<input name="name" type="text" maxlength="40" placeholder="Neuer Gruppenname" aria-label="Gruppenname">' +
-              '<button class="btn" type="submit">Erstellen</button>' +
-            '</form>' +
-          '</details>' +
-        '</section>' +
-        manage +
+        bgPicker(prefs) +
         '<p class="msg" id="group-msg" role="alert"></p>' +
-        '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
-        '<button class="btn danger wide" data-action="delete-account">Konto löschen</button>' +
-        '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
-      '</div>';
+        '<section class="gsec"><h3>Konto</h3>' +
+          '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
+          '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></section>');
+    }
+
+    if (kind === 'help') {
+      var canInstall = state.installMode && state.installMode !== 'none';
+      return gsheet('Erklärungen',
+        '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
+        '<details class="fold"><summary>Streak-Bonus</summary>' + '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' + '</details>' +
+        (canInstall ? '<details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details>' : '') +
+        '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>');
+    }
+
+    if (kind === 'groups') {
+      return gsheet('Weitere Gruppen',
+        '<section class="gsec"><h3>Beitreten</h3>' +
+          '<form id="join-form" class="inline-form" novalidate>' +
+            '<input name="code" type="text" maxlength="12" autocapitalize="characters" autocomplete="one-time-code" placeholder="Code" aria-label="Einladungscode">' +
+            '<button class="btn" type="submit">Beitreten</button>' +
+          '</form></section>' +
+        '<section class="gsec"><h3>Neue Gruppe</h3>' +
+          '<form id="create-form" class="inline-form" novalidate>' +
+            '<input name="name" type="text" maxlength="40" placeholder="Neuer Gruppenname" aria-label="Gruppenname">' +
+            '<button class="btn" type="submit">Erstellen</button>' +
+          '</form></section>' +
+        '<p class="msg" id="group-msg" role="alert"></p>');
+    }
+    return '';
   }
 
   /* ---------- Getränk loggen ---------- */
@@ -1016,6 +1094,7 @@
     mapView: mapView,
     mapPopup: mapPopup,
     groupView: groupView,
+    groupSheetView: groupSheetView,
     logSheetView: logSheetView,
     logSong: logSong,
     songResults: songResults,

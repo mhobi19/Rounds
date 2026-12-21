@@ -18,7 +18,7 @@
     groups: [], group: null, members: [], drinks: [], board: [], mapDrinks: [],
     today: { points: 0, grams: 0, count: 0 },
     tab: 'rank', period: 'heute', mapPeriod: 'woche',
-    now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false,
+    now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
     feedMode: 'feed', galDrinks: null, galDay: null, galError: null, wr: null, chat: null, unread: 0
   };
@@ -115,7 +115,10 @@
     var m = (e && e.message) ? String(e.message) : String(e || 'Unbekannter Fehler');
     if (/invalid login credentials/i.test(m)) return 'E-Mail oder Passwort falsch.';
     if (/already registered|already been registered/i.test(m)) return 'Diese E-Mail ist schon registriert. Bitte anmelden.';
+    if (/different from the old password/i.test(m)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
     if (/password should be|weak password/i.test(m)) return 'Passwort zu schwach. Mindestens 8 Zeichen.';
+    if (/email rate limit/i.test(m)) return 'Gerade gehen keine E-Mails mehr raus (Stundenlimit). Bitte in etwa einer Stunde noch einmal versuchen.';
+    if (/only request this after/i.test(m)) return 'Bitte eine Minute warten und dann noch einmal versuchen.';
     if (/unable to validate email|invalid email/i.test(m)) return 'Diese E-Mail-Adresse ist ungültig.';
     if (/email rate limit|rate limit|too many/i.test(m)) return 'Zu viele Versuche. Bitte kurz warten.';
     if (/row-level security|violates row/i.test(m)) return 'Keine Berechtigung (Foto-Speicher oder Gruppe). Prüfe die Datenbank-Einrichtung.';
@@ -185,8 +188,11 @@
         if (event === 'SIGNED_OUT') { clearCache(); setTimeout(showAuth, 0); }
       });
     }
+    var rec = readRecoveryLink();
     try {
-      if (cache && (!libOk || navigator.onLine === false)) {
+      if (rec) {
+        await handleRecovery(rec);
+      } else if (cache && (!libOk || navigator.onLine === false)) {
         await enterOffline(cache);
       } else {
         var res = await Promise.race([
@@ -241,6 +247,96 @@
 
   var authFails = 0;
   var authLockUntil = 0;
+  var forgotLockUntil = 0;
+
+  function appUrl() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
+
+  function readRecoveryLink() {
+    var h = location.hash || '';
+    if (h.length < 2) return null;
+    var p = new URLSearchParams(h.slice(1));
+    var out = null;
+    if (p.get('type') === 'recovery' && p.get('access_token') && p.get('refresh_token')) {
+      out = { at: p.get('access_token'), rt: p.get('refresh_token') };
+    } else if (p.get('error') || p.get('error_code')) {
+      out = { error: p.get('error_code') || p.get('error') };
+    }
+    if (out) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { logError('Adresse bereinigen', e); }
+    }
+    return out;
+  }
+
+  async function handleRecovery(rec) {
+    var expired = 'Der Link ist abgelaufen oder wurde schon benutzt. Fordere hier einen neuen an.';
+    if (rec.error || !sb) { state.authMode = 'forgot'; showAuth(); setMsg('auth-msg', expired); return; }
+    try {
+      var r = await sb.auth.setSession({ access_token: rec.at, refresh_token: rec.rt });
+      if (r.error) throw r.error;
+      state.session = r.data.session;
+      state.authMode = 'recover';
+      showAuth();
+    } catch (e) {
+      logError('Wiederherstellungs-Link', e);
+      state.authMode = 'forgot';
+      showAuth();
+      setMsg('auth-msg', Logic.isNetworkError(e) ? humanError(e) : expired);
+    }
+  }
+
+  async function onForgotSubmit(form) {
+    var email = String(new FormData(form).get('email') || '').trim();
+    var btn = form.querySelector('button[type=submit]');
+    setMsg('auth-msg', '');
+    if (!/^\S+@\S+\.\S+$/.test(email)) { setMsg('auth-msg', 'Bitte eine gültige E-Mail eingeben.'); shake(form); return; }
+    if (Date.now() < forgotLockUntil) { setMsg('auth-msg', 'Bitte ' + Math.ceil((forgotLockUntil - Date.now()) / 1000) + ' Sekunden warten, bevor du noch einen Link anforderst.'); return; }
+    if (!sb || navigator.onLine === false) { setMsg('auth-msg', 'Keine Verbindung. Bitte Internet prüfen.'); return; }
+    btn.disabled = true;
+    try {
+      var r = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+      if (r.error) throw r.error;
+      forgotLockUntil = Date.now() + 60000;
+      setMsg('auth-msg', 'Wenn es ein Konto mit dieser E-Mail gibt, ist ein Link unterwegs. Schau auch im Spam-Ordner nach. Öffne ihn auf dem Gerät, auf dem du Rounds nutzt.', true);
+    } catch (e) {
+      logError('Passwort vergessen', e);
+      setMsg('auth-msg', humanError(e));
+      shake(form);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function onRecoverSubmit(form) {
+    var fd = new FormData(form);
+    var pw = String(fd.get('password') || ''), pw2 = String(fd.get('password2') || '');
+    var btn = form.querySelector('button[type=submit]');
+    setMsg('auth-msg', '');
+    function fail(text, field) {
+      setMsg('auth-msg', text);
+      var f = field && form.querySelector('[name=' + field + ']');
+      if (f) f.setAttribute('aria-invalid', 'true');
+      shake(form);
+    }
+    form.querySelectorAll('[aria-invalid]').forEach(function (i) { i.removeAttribute('aria-invalid'); });
+    var email = state.session && state.session.user ? String(state.session.user.email || '') : '';
+    if (pw.length < 8) { fail('Passwort: mindestens 8 Zeichen.', 'password'); return; }
+    if (pw !== pw2) { fail('Die beiden Passwörter sind nicht gleich.', 'password2'); return; }
+    if (Logic.weakPassword(pw, email, '')) { fail('Dieses Passwort ist zu leicht zu erraten. Nimm etwas Längeres, ohne Zahlenreihe oder Namen.', 'password'); return; }
+    if (!sb || !state.session) { fail('Der Link ist nicht mehr gültig. Bitte einen neuen anfordern.'); return; }
+    btn.disabled = true;
+    try {
+      var r = await sb.auth.updateUser({ password: pw });
+      if (r.error) throw r.error;
+      state.authMode = 'login';
+      toast('Passwort geändert.', 'good');
+      await enterApp();
+    } catch (e) {
+      logError('Neues Passwort', e);
+      fail(humanError(e), 'password');
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
   async function onAuthSubmit(form) {
     var mode = form.getAttribute('data-mode');
@@ -1088,6 +1184,7 @@
     refreshInstall();
     updateNav();
     updateChatBadge();
+    if (!soft) refreshGroupSheet();
     if (!state.group) {
       leaveMap();
       view.classList.remove('flush');
@@ -1137,6 +1234,33 @@
       var onChip = view.querySelector('.gal-days .chip.on');
       if (onChip && onChip.scrollIntoView) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
     }
+  }
+
+  function openGroupSheet(kind) {
+    if (!state.group) return;
+    var html = Views.groupSheetView(kind, state);
+    if (!html) return;
+    state.gsheet = kind;
+    var s = $('sheet');
+    s.innerHTML = html;
+    showSheet(s);
+    document.body.style.overflow = 'hidden';
+    paintBgThumbs(s);
+  }
+
+  function refreshGroupSheet() {
+    var s = $('sheet');
+    if (!state.gsheet || s.hidden || !state.group) return;
+    var ae = document.activeElement;
+    if (ae && s.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
+    var html = Views.groupSheetView(state.gsheet, state);
+    if (!html) { closeSheet(); return; }
+    var body = s.querySelector('.sheet-body');
+    var top = body ? body.scrollTop : 0;
+    s.innerHTML = html;
+    paintBgThumbs(s);
+    var nb = s.querySelector('.sheet-body');
+    if (nb) nb.scrollTop = top;
   }
 
   var bgCtl = null;
@@ -1514,6 +1638,7 @@
   }
 
   function closeSheet() {
+    state.gsheet = null;
     stopChat();
     if (snd.source === 'log' || snd.source === 'try') stopSong();
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
@@ -2988,6 +3113,7 @@
   }
 
   async function afterGroupGone(msg) {
+    closeSheet();
     try { localStorage.removeItem('runde_group'); } catch (e) { logError('localStorage entfernen', e); }
     state.members = []; state.drinks = []; state.board = []; state.mapDrinks = [];
     state.today = { points: 0, grams: 0, count: 0 };
@@ -3082,6 +3208,16 @@
       showAuth();
       var a = $('screen-auth');
       if (dir && a) { a.setAttribute('data-dir', dir); setTimeout(function () { a.removeAttribute('data-dir'); }, 450); }
+    },
+    'auth-forgot': function () {
+      var f = document.querySelector('#auth-form [name=email]');
+      var typed = f ? f.value.trim() : '';
+      state.authMode = 'forgot';
+      showAuth();
+      var a = $('screen-auth');
+      if (a) { a.setAttribute('data-dir', 'next'); setTimeout(function () { a.removeAttribute('data-dir'); }, 450); }
+      var nf = document.querySelector('#forgot-form [name=email]');
+      if (nf && typed) nf.value = typed;
     },
     'refresh': function () { toast('Aktualisiere…', null, 900); refreshGroupData(false); },
     'rankmode': function (t) {
@@ -3220,6 +3356,7 @@
       if (snd.playing && snd.source === 'try' && snd.song && snd.song.url === r.url) { stopSong(); return; }
       playSong({ title: r.title, artist: r.artist, url: r.url, start: 0 }, 'try');
     },
+    'gsheet': function (t) { openGroupSheet(t.getAttribute('data-kind')); },
     'bg-set': function (t) { setBg(t.getAttribute('data-bg')); },
     'song-search': songSearch,
     'song-pick': function (t) {
@@ -3390,6 +3527,7 @@
       state.tab = rpcName === 'create_group' ? 'group' : 'rank';
       try { localStorage.setItem('runde_group', id); } catch (e) { logError('localStorage schreiben', e); }
       state.group = state.groups.filter(function (g) { return g.id === id; })[0] || state.groups[0] || null;
+      closeSheet();
       renderGroupSelect();
       render(false);
       await refreshGroupData(false);
@@ -3411,6 +3549,8 @@
   async function onSubmit(form) {
     switch (form.id) {
       case 'auth-form': return onAuthSubmit(form);
+      case 'forgot-form': return onForgotSubmit(form);
+      case 'recover-form': return onRecoverSubmit(form);
       case 'join-form': return onGroupForm(form, 'join_group', 'p_code', 'group-msg');
       case 'create-form': return onGroupForm(form, 'create_group', 'p_name', 'group-msg');
       case 'limits-form': {

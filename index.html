@@ -1291,6 +1291,40 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
 .bgp:focus-visible canvas{outline:2px solid var(--gold);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#bg,#bg canvas,.bgp canvas{transition:none}}
 /*D14END*/
+/*D15START*/
+.lg-form .linkbtn{align-self:center;margin-top:0;color:var(--mut)}
+/*D15END*/
+/*D16START*/
+.group-view{gap:12px}
+.coderow,.mrow,.glist{background:rgba(29,16,23,.74);border:1px solid var(--line)}
+.coderow{display:flex;align-items:center;gap:2px;padding:10px 6px 10px 16px;border-radius:16px}
+.coderow-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.coderow-l{font-size:12px;color:var(--mut)}
+.coderow-c{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:22px;font-weight:700;letter-spacing:.14em;color:var(--gold);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.coderow-n{margin:-6px 4px 0}
+.mrow,.grow{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:16px;color:var(--tx);font:inherit;text-align:left;cursor:pointer;transition:transform .5s var(--spring),background-color .2s}
+.grow{background:transparent;border:0}
+.mrow:active{transform:scale(.985);background:var(--s2)}
+.grow:active{background:var(--s2)}
+.mrow:focus-visible,.grow:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.mrow>.ic:last-child,.grow>.ic:last-child{width:18px;height:18px;color:var(--mut);transform:rotate(-90deg);flex:none}
+.avs{display:flex;flex:none}
+.avs .av{margin-left:-9px;box-shadow:0 0 0 2px #1d1017}
+.avs .av:first-child{margin-left:0}
+.av.more{background:var(--s2);color:var(--mut);font-size:12px}
+.grow-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.grow-t b{font-size:16px;font-weight:600}
+.grow-t small{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grow-i{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--s2);color:var(--mut);flex:none}
+.grow-i .ic{width:20px;height:20px}
+.glist{display:flex;flex-direction:column;border-radius:16px;overflow:hidden}
+.glist .grow+.grow{border-top:1px solid var(--line)}
+.grow[data-action=leave-group] .grow-t b{color:var(--bad)}
+.gline{display:flex;justify-content:space-between;align-items:center;margin:-2px 4px 0;font-size:14px;color:var(--mut)}
+.gline b{font-weight:600}
+.gline b.on{color:var(--gold)}
+@media (prefers-reduced-motion:reduce){.mrow,.grow{transition:none}.mrow:active{transform:none}}
+/*D16END*/
 </style>
 </head>
 <body>
@@ -1352,7 +1386,10 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
   <symbol id="d-foto" viewBox="0 0 48 48" stroke="none"><rect x="5" y="14" width="38" height="26" rx="6" fill="#e6dce1"/><path d="M16 14l3-5.5h10l3 5.5z" fill="#c9bcc4"/><circle cx="24" cy="27" r="9.5" fill="#3a2330"/><circle cx="24" cy="27" r="6.3" fill="#e0832e"/><circle cx="21.5" cy="24.5" r="2.1" fill="#fff" opacity=".7"/><circle cx="38" cy="19.5" r="1.8" fill="#e8a43a"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/></symbol>
-  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
 </svg>
 
 <div id="bg" aria-hidden="true" hidden><canvas id="bg-art"></canvas></div>
