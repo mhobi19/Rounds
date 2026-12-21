@@ -22,7 +22,13 @@
     { key: 'wein', label: 'Wein', refMl: 200, maxMl: 500, sizes: [100, 200, 250], defaultSize: 200 },
     { key: 'sekt', label: 'Sekt', refMl: 100, maxMl: 300, sizes: [100, 150], defaultSize: 100 },
     { key: 'spirituose', label: 'Spirituose', refMl: 40, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
-    { key: 'cocktail', label: 'Cocktail', refMl: 300, maxMl: 600, sizes: [200, 300, 400], defaultSize: 300 }
+    { key: 'cocktail', label: 'Cocktail', refMl: 300, maxMl: 600, sizes: [200, 300, 400], defaultSize: 300 },
+    { key: 'likoer', label: 'Likör', refMl: 40, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'longdrink', label: 'Longdrink', refMl: 300, maxMl: 600, sizes: [200, 330, 400], defaultSize: 330 },
+    { key: 'gluehwein', label: 'Glühwein', refMl: 200, maxMl: 500, sizes: [200, 300, 400], defaultSize: 200 },
+    { key: 'cidre', label: 'Cidre & Seltzer', refMl: 330, maxMl: 1000, sizes: [330, 500], defaultSize: 330 },
+    { key: 'craft', label: 'Craft & Bock', refMl: 250, maxMl: 1000, sizes: [330, 500], defaultSize: 330 },
+    { key: 'bowle', label: 'Bowle', refMl: 200, maxMl: 500, sizes: [200, 300], defaultSize: 200 }
   ];
 
   var PRESETS = [
@@ -54,7 +60,31 @@
     { key: 'cubalibre', name: 'Cuba Libre', category: 'cocktail', abv: 8 },
     { key: 'longisland', name: 'Long Island Iced Tea', category: 'cocktail', abv: 18 },
     { key: 'pinacolada', name: 'Piña Colada', category: 'cocktail', abv: 12 },
-    { key: 'sexonthebeach', name: 'Sex on the Beach', category: 'cocktail', abv: 10 }
+    { key: 'sexonthebeach', name: 'Sex on the Beach', category: 'cocktail', abv: 10 },
+    { key: 'baileys', name: 'Baileys', category: 'likoer', abv: 17 },
+    { key: 'amaretto', name: 'Amaretto', category: 'likoer', abv: 21 },
+    { key: 'eierlikoer', name: 'Eierlikör', category: 'likoer', abv: 20 },
+    { key: 'limoncello', name: 'Limoncello', category: 'likoer', abv: 28 },
+    { key: 'pfeffi', name: 'Pfefferminzlikör', category: 'likoer', abv: 21 },
+    { key: 'vodkaenergy', name: 'Vodka Energy', category: 'longdrink', abv: 6 },
+    { key: 'vodkalemon', name: 'Vodka Lemon', category: 'longdrink', abv: 6 },
+    { key: 'whiskeycola', name: 'Whiskey Cola', category: 'longdrink', abv: 6 },
+    { key: 'ginlemon', name: 'Gin Lemon', category: 'longdrink', abv: 6 },
+    { key: 'jaegerorange', name: 'Jäger Orange', category: 'longdrink', abv: 7 },
+    { key: 'gluehwein', name: 'Glühwein', category: 'gluehwein', abv: 9 },
+    { key: 'weissgluehwein', name: 'Weißer Glühwein', category: 'gluehwein', abv: 9 },
+    { key: 'glueh_schuss', name: 'Glühwein mit Schuss', category: 'gluehwein', abv: 14 },
+    { key: 'feuerzange', name: 'Feuerzangenbowle', category: 'gluehwein', abv: 12 },
+    { key: 'cidre', name: 'Cidre', category: 'cidre', abv: 4.5 },
+    { key: 'apfelwein', name: 'Apfelwein', category: 'cidre', abv: 6 },
+    { key: 'hardseltzer', name: 'Hard Seltzer', category: 'cidre', abv: 5 },
+    { key: 'bock', name: 'Bockbier', category: 'craft', abv: 7 },
+    { key: 'doppelbock', name: 'Doppelbock', category: 'craft', abv: 8 },
+    { key: 'ipa', name: 'IPA', category: 'craft', abv: 6.5 },
+    { key: 'stout', name: 'Stout', category: 'craft', abv: 6 },
+    { key: 'sangria', name: 'Sangria', category: 'bowle', abv: 7 },
+    { key: 'erdbeerbowle', name: 'Erdbeerbowle', category: 'bowle', abv: 8 },
+    { key: 'maibowle', name: 'Maibowle', category: 'bowle', abv: 10 }
   ];
 
   var COLORS = ['#f0b85a', '#e2735f', '#d9709a', '#7fb08a', '#6fa3d6', '#e58d45', '#5fb5ad', '#a9bf5a', '#cdb48a', '#a99ae0'];

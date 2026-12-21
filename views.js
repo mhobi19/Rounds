@@ -17,7 +17,8 @@
   }
 
 
-  var ILL_KEYS = { bier: 1, radler: 1, wein: 1, sekt: 1, spirituose: 1, cocktail: 1, foto: 1 };
+  var ILL_KEYS = { bier: 1, radler: 1, wein: 1, sekt: 1, spirituose: 1, cocktail: 1, likoer: 1, longdrink: 1, gluehwein: 1, cidre: 1, craft: 1, bowle: 1, foto: 1 };
+  var CAT_HUE = { bier: 78, radler: 100, wein: 12, sekt: 88, spirituose: 55, cocktail: 345, likoer: 35, longdrink: 205, gluehwein: 20, cidre: 135, craft: 62, bowle: 355 };
   function ill(name, cls) {
     return '<svg class="ill' + (cls ? ' ' + cls : '') + '" viewBox="0 0 48 48" aria-hidden="true"><use href="#d-' + name + '"></use></svg>';
   }
@@ -681,15 +682,30 @@
 
 
   /* ---------- Song-Ausschnitt ---------- */
+  function waveBars(seed, n) {
+    var h = 2166136261;
+    for (var i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var s = h >>> 0;
+    function rnd() { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }
+    var out = '', ph = rnd() * 6.28, ph2 = rnd() * 6.28;
+    for (var k = 0; k < n; k++) {
+      var env = 0.5 + 0.28 * Math.sin(k / n * 6.28 * 1.5 + ph) + 0.14 * Math.sin(k / n * 6.28 * 4 + ph2);
+      var val = Math.max(0.14, Math.min(1, env * (0.55 + 0.6 * rnd())));
+      out += '<i style="--h:' + val.toFixed(2) + '"></i>';
+    }
+    return out;
+  }
+
   function songResults(ui) {
     if (ui.loading) return '<p class="song-note">Suche läuft…</p>';
     if (ui.error) return '<p class="msg" role="alert">' + esc(ui.error) + '</p>';
     var list = ui.results || [];
     if (!list.length) return ui.searched ? '<p class="song-note">Nichts gefunden. Anderen Suchbegriff probieren.</p>' : '';
     return '<div class="song-list">' + list.map(function (r, i) {
-      return '<button type="button" class="song-row" data-action="song-pick" data-i="' + i + '">' +
+      return '<div class="song-row"><button type="button" class="song-pick" data-action="song-pick" data-i="' + i + '">' +
         (r.art ? '<img class="song-art" src="' + esc(r.art) + '" alt="" loading="lazy">' : '<span class="song-art ph">' + icon('note') + '</span>') +
-        '<span class="song-t"><b>' + esc(r.title) + '</b><small>' + esc(r.artist) + '</small></span></button>';
+        '<span class="song-t"><b>' + esc(r.title) + '</b><small>' + esc(r.artist) + '</small></span></button>' +
+        '<button type="button" class="song-try" data-action="song-try" data-i="' + i + '" aria-label="Vorschau anhören">' + icon('play') + '</button></div>';
     }).join('') + '</div>';
   }
 
@@ -699,21 +715,26 @@
     var song = ls.song;
     if (ui.open) {
       return '<div class="song-card">' +
-        '<div class="song-search"><input id="song-q" type="search" inputmode="search" enterkeyhint="search" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Titel oder Interpret" aria-label="Song suchen" value="' + esc(ui.q || '') + '">' +
+        '<div class="song-head"><b>Song wählen</b><button type="button" class="icon-btn" data-action="song-close" aria-label="' + (song ? 'Zurück' : 'Abbrechen') + '">' + icon('x') + '</button></div>' +
+        '<div class="song-search">' + icon('search', 'ss-ic') + '<input id="song-q" type="search" inputmode="search" enterkeyhint="search" maxlength="80" autocomplete="off" autocapitalize="off" placeholder="Titel oder Interpret" aria-label="Song suchen" value="' + esc(ui.q || '') + '">' +
           '<button type="button" class="btn small primary" data-action="song-search">Suchen</button></div>' +
         '<div id="song-results">' + songResults(ui) + '</div>' +
         '<p class="tiny muted">Suche über Apple Music: 30-Sekunden-Vorschau, kostenlos, ohne Anmeldung. Apple sieht deinen Suchbegriff.</p>' +
-        '<div class="shot-btns"><button type="button" class="btn small" data-action="song-close">' + (song ? 'Zurück' : 'Abbrechen') + '</button></div>' +
       '</div>';
     }
     if (song) {
-      return '<div class="song-card">' +
-        '<div class="song-top">' + (song.art ? '<img class="song-art" src="' + esc(song.art) + '" alt="">' : '<span class="song-art ph">' + icon('note') + '</span>') +
+      var s0 = Logic.clampSongStart(song.start);
+      var bars = waveBars(String(song.title) + '|' + String(song.artist), 60);
+      return '<div class="song-card song-edit" id="song-card" style="--s:' + s0 + '">' +
+        (song.art ? '<img class="song-bg" src="' + esc(song.art) + '" alt="">' : '') + '<span class="song-bg-scrim"></span>' +
+        '<div class="song-top">' + (song.art ? '<img class="song-art big" src="' + esc(song.art) + '" alt="">' : '<span class="song-art big ph">' + icon('note') + '</span>') +
           '<span class="song-t"><b>' + esc(song.title) + '</b><small>' + esc(song.artist) + '</small></span></div>' +
-        '<label class="song-range"><span>Ausschnitt ab <b id="song-start-label">' + esc(Logic.songTime(song.start)) + '</b> · ' + Logic.SONG_CLIP_S + ' Sekunden im Loop</span>' +
-          '<input type="range" id="song-start" min="0" max="' + Logic.SONG_MAX_START + '" step="1" value="' + song.start + '" aria-label="Start des Ausschnitts"></label>' +
+        '<div class="wave" id="song-wave" role="slider" tabindex="0" aria-label="Ausschnitt wählen" aria-valuemin="0" aria-valuemax="' + Logic.SONG_MAX_START + '" aria-valuenow="' + s0 + '"><div class="wave-bars" aria-hidden="true">' + bars + '</div><div class="wave-bars on" aria-hidden="true">' + bars + '</div><span class="wave-win"></span><span class="wave-head"></span></div>' +
+        '<div class="wave-times"><span>0:00</span><span><b id="song-start-label">' + esc(Logic.songTime(s0)) + '</b> bis <b id="song-end-label">' + esc(Logic.songTime(s0 + Logic.SONG_CLIP_S)) + '</b></span><span>0:30</span></div>' +
+        '<label class="song-range"><span>Ausschnitt ab ' + esc(Logic.songTime(s0)) + ' · ' + Logic.SONG_CLIP_S + ' Sekunden im Loop</span>' +
+          '<input type="range" id="song-start" min="0" max="' + Logic.SONG_MAX_START + '" step="1" value="' + s0 + '" aria-label="Start des Ausschnitts"></label>' +
         '<div class="shot-btns">' +
-          '<button type="button" class="btn small" data-action="song-preview">' + icon(ui.playing ? 'pause' : 'play') + (ui.playing ? 'Stopp' : 'Anhören') + '</button>' +
+          '<button type="button" class="btn primary song-play" data-action="song-preview">' + icon(ui.playing ? 'pause' : 'play') + (ui.playing ? 'Stopp' : 'Anhören') + '</button>' +
           '<button type="button" class="btn small" data-action="song-open">Anderer Song</button>' +
           '<button type="button" class="btn small" data-action="song-remove">Entfernen</button>' +
         '</div></div>';
@@ -840,9 +861,11 @@
 
   function logSheetView(ls, ctx) {
     var cat = currentCategory(ls);
-    var catButtons = Logic.CATEGORIES.map(function (c) {
-      return '<button type="button" class="cat' + (!ls.custom && c.key === ls.category ? ' on' : '') + '" data-action="log-category" data-key="' + c.key + '"><span class="cat-disc">' + (ILL_KEYS[c.key] ? ill(c.key) : icon(c.key)) + '</span><span class="cat-name">' + esc(c.label) + '</span></button>';
-    }).join('') + '<button type="button" class="cat' + (ls.custom ? ' on' : '') + '" data-action="log-custom"><span class="cat-disc">' + icon('edit') + '</span><span class="cat-name">Eigenes</span></button>';
+    var catButtons = '<div class="cats" role="group" aria-label="Art des Getränks">' + Logic.CATEGORIES.map(function (c) {
+      var p0 = Logic.presetsOf(c.key)[0];
+      var meta = Logic.describeSize(c.defaultSize) + (p0 ? ' · ' + fmt(p0.abv) + ' %' : '');
+      return '<button type="button" class="cat' + (!ls.custom && c.key === ls.category ? ' on' : '') + '" style="--h:' + (CAT_HUE[c.key] || 60) + '" data-action="log-category" data-key="' + c.key + '" aria-pressed="' + (!ls.custom && c.key === ls.category ? 'true' : 'false') + '"><span class="cat-art">' + (ILL_KEYS[c.key] ? ill(c.key) : icon(c.key)) + '</span><span class="cat-name">' + esc(c.label) + '</span><span class="cat-meta">' + esc(meta) + '</span></button>';
+    }).join('') + '<button type="button" class="cat' + (ls.custom ? ' on' : '') + '" style="--h:285" data-action="log-custom" aria-pressed="' + (ls.custom ? 'true' : 'false') + '"><span class="cat-art">' + icon('edit') + '</span><span class="cat-name">Eigenes</span><span class="cat-meta">frei wählbar</span></button></div>';
 
     var recent = (ctx.recent || []).slice(0, Logic.RECENT_SHOWN);
     var quick = recent.length
@@ -865,12 +888,13 @@
         '<p class="tiny muted art-hint">Spirituose nur pur, 2 bis 10 cl. Mischgetränke wie Vodka-Sprite oder Gin Tonic als Cocktail eintragen.</p>' +
       '</div>';
     } else {
+      var biggest = Math.max.apply(null, cat.sizes);
       body = '<div class="chips">' + Logic.presetsOf(cat.key).map(function (p) {
-        return '<button type="button" class="chip' + (p.key === ls.presetKey ? ' on' : '') + '" data-action="log-preset" data-key="' + p.key + '">' + esc(p.name) + '<small>' + fmt(p.abv) + ' %</small></button>';
+        return '<button type="button" class="chip pre' + (p.key === ls.presetKey ? ' on' : '') + '" data-action="log-preset" data-key="' + p.key + '"><b>' + esc(p.name) + '</b><span class="pre-abv" aria-hidden="true"><i style="--w:' + Math.min(1, Math.sqrt(p.abv / 45)).toFixed(2) + '"></i></span><small>' + fmt(p.abv) + ' %</small></button>';
       }).join('') + '</div>' +
       '<div class="label">Größe</div>' +
       '<div class="chips">' + cat.sizes.map(function (ml) {
-        return '<button type="button" class="chip' + (ml === Number(ls.sizeMl) ? ' on' : '') + '" data-action="log-size" data-ml="' + ml + '">' + esc(Logic.describeSize(ml)) + '</button>';
+        return '<button type="button" class="chip size' + (ml === Number(ls.sizeMl) ? ' on' : '') + '" data-action="log-size" data-ml="' + ml + '"><span class="gauge" aria-hidden="true"><i style="--f:' + (ml / biggest).toFixed(2) + '"></i></span>' + esc(Logic.describeSize(ml)) + '</button>';
       }).join('') + '</div>';
     }
 
@@ -880,7 +904,7 @@
         '<div class="sheet-body">' +
           modeChips('drink') +
           quick +
-          '<div class="cats">' + catButtons + '</div>' +
+          catButtons +
           body +
           '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +
           '<div id="log-photo">' + logPhoto(ls) + '</div>' +
