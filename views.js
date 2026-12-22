@@ -508,8 +508,7 @@
     var withLoc = 0, without = 0;
     (state.mapDrinks || []).forEach(function (d) { if (d.lat == null) without++; else withLoc++; });
     return '<div class="mapwrap">' +
-      '<div class="map-header"><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
-      '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div></div>' +
+      '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
       '<div id="map" class="map" role="region" aria-label="Karte"></div>' +
       '<p class="tiny muted center maphint">' + withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '') + '</p>' +
     '</div>';
@@ -831,23 +830,33 @@
       '</div>';
     }
     if (song) {
-      var s0 = Logic.clampSongStart(song.start);
+      var clip = Logic.songClip(song.start, song.len);
       var bars = waveBars(String(song.title) + '|' + String(song.artist), 60);
-      return '<div class="song-card song-edit" id="song-card" style="--s:' + s0 + '">' +
+      var step = function (f, label, val, decLabel, incLabel, decOff, incOff) {
+        return '<div class="clip-f"><span class="clip-l">' + label + '</span><div class="clip-step">' +
+          '<button type="button" class="clip-b" data-action="song-step" data-f="' + f + '" data-d="-1" aria-label="' + decLabel + '"' + (decOff ? ' disabled' : '') + '>' + icon('minus') + '</button>' +
+          '<output class="clip-v" id="song-' + f + '-val">' + esc(val) + '</output>' +
+          '<button type="button" class="clip-b" data-action="song-step" data-f="' + f + '" data-d="1" aria-label="' + incLabel + '"' + (incOff ? ' disabled' : '') + '>' + icon('plus') + '</button>' +
+        '</div></div>';
+      };
+      return '<div class="song-card song-edit" id="song-card" style="--s:' + clip.start + ';--l:' + clip.len + '">' +
         (song.art ? '<img class="song-bg" src="' + esc(song.art) + '" alt="">' : '') + '<span class="song-bg-scrim"></span>' +
         '<div class="song-top">' + (song.art ? '<img class="song-art big" src="' + esc(song.art) + '" alt="">' : '<span class="song-art big ph">' + icon('note') + '</span>') +
           '<span class="song-t"><b>' + esc(song.title) + '</b><small>' + esc(song.artist) + '</small></span></div>' +
-        '<div class="wave" id="song-wave" role="slider" tabindex="0" aria-label="Ausschnitt wählen" aria-valuemin="0" aria-valuemax="' + Logic.SONG_MAX_START + '" aria-valuenow="' + s0 + '"><div class="wave-bars" aria-hidden="true">' + bars + '</div><div class="wave-bars on" aria-hidden="true">' + bars + '</div><span class="wave-win"></span><span class="wave-head"></span></div>' +
-        '<div class="wave-times"><span>0:00</span><span><b id="song-start-label">' + esc(Logic.songTime(s0)) + '</b> bis <b id="song-end-label">' + esc(Logic.songTime(s0 + Logic.SONG_CLIP_S)) + '</b></span><span>0:30</span></div>' +
-        '<label class="song-range"><span>Ausschnitt ab ' + esc(Logic.songTime(s0)) + ' · ' + Logic.SONG_CLIP_S + ' Sekunden im Loop</span>' +
-          '<input type="range" id="song-start" min="0" max="' + Logic.SONG_MAX_START + '" step="1" value="' + s0 + '" aria-label="Start des Ausschnitts"></label>' +
+        '<div class="wave" id="song-wave" role="slider" tabindex="0" aria-label="Ausschnitt wählen. Pfeiltasten verschieben, Umschalt mit Pfeiltasten ändert die Länge" aria-valuemin="0" aria-valuemax="' + Logic.SONG_TOTAL + '" aria-valuenow="' + clip.start + '" aria-valuetext="' + esc(Logic.songTime(clip.start) + ' bis ' + Logic.songTime(clip.end)) + '"><div class="wave-bars" aria-hidden="true">' + bars + '</div><div class="wave-bars on" aria-hidden="true">' + bars + '</div><span class="wave-win"></span><span class="wave-head"></span></div>' +
+        '<div class="wave-times"><span>0:00</span><span><b id="song-start-label">' + esc(Logic.songTime(clip.start)) + '</b> bis <b id="song-end-label">' + esc(Logic.songTime(clip.end)) + '</b></span><span>0:30</span></div>' +
+        '<div class="clip-ctl">' +
+          step('start', 'Start', Logic.songTime(clip.start), 'Start eine Sekunde früher', 'Start eine Sekunde später', clip.start <= 0, clip.end >= Logic.SONG_TOTAL) +
+          step('len', 'Länge', clip.len + ' s', 'Eine Sekunde kürzer', 'Eine Sekunde länger', clip.len <= Logic.SONG_LEN_MIN, clip.len >= Logic.SONG_LEN_MAX) +
+        '</div>' +
+        '<p class="tiny muted clip-note">Griffe oder Fenster ziehen, 10 bis 30 Sekunden. Mehr als 30 Sekunden pro Titel liefert Apple nicht.</p>' +
         '<div class="shot-btns">' +
           '<button type="button" class="btn primary song-play" data-action="song-preview">' + icon(ui.playing ? 'pause' : 'play') + (ui.playing ? 'Stopp' : 'Anhören') + '</button>' +
           '<button type="button" class="btn small" data-action="song-open">Anderer Song</button>' +
           '<button type="button" class="btn small" data-action="song-remove">Entfernen</button>' +
         '</div></div>';
     }
-    return '<button type="button" class="song-add" data-action="song-open">' + icon('note') + '<span>Song dazu</span><small>Optional. Beim Öffnen des Fotos läuft ein 10-Sekunden-Ausschnitt im Loop.</small></button>';
+    return '<button type="button" class="song-add" data-action="song-open">' + icon('note') + '<span>Song dazu</span><small>Optional. Beim Öffnen des Fotos läuft dein Ausschnitt im Loop, 10 bis 30 Sekunden.</small></button>';
   }
 
   function logSaveDisabled(ls) {

@@ -250,17 +250,34 @@
 
   /* ---------- Song-Ausschnitt (Apple iTunes Vorschau, 30 s, ohne Anmeldung) ---------- */
   var SONG_CLIP_S = 10;
-  var SONG_MAX_START = 20;
+  var SONG_LEN_MIN = 10;
+  var SONG_LEN_MAX = 30;
+  var SONG_TOTAL = 30;
+  var SONG_MAX_START = SONG_TOTAL - SONG_LEN_MIN;
   var SONG_AUDIO_RE = /^https:\/\/(audio-ssl\.itunes\.apple\.com|audio\.itunes\.apple\.com|[a-z0-9-]+\.mzstatic\.com)\/[^\s<>"']+$/;
   var SONG_ART_RE = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[^\s<>"']+$/;
 
   function isSongUrl(u) { return typeof u === 'string' && u.length <= 300 && SONG_AUDIO_RE.test(u); }
   function isSongArt(u) { return typeof u === 'string' && u.length <= 300 && SONG_ART_RE.test(u); }
 
-  function clampSongStart(v) {
+  function clampSongLen(v) {
+    if (v === null || v === undefined || v === '') return SONG_CLIP_S;
+    var n = Math.round(Number(v));
+    if (!isFinite(n)) return SONG_CLIP_S;
+    return n < SONG_LEN_MIN ? SONG_LEN_MIN : (n > SONG_LEN_MAX ? SONG_LEN_MAX : n);
+  }
+
+  function clampSongStart(v, len) {
+    var max = SONG_TOTAL - clampSongLen(len);
     var n = Math.round(Number(v));
     if (!isFinite(n) || n < 0) return 0;
-    return n > SONG_MAX_START ? SONG_MAX_START : n;
+    return n > max ? max : n;
+  }
+
+  function songClip(start, len) {
+    var l = clampSongLen(len);
+    var s = clampSongStart(start, l);
+    return { start: s, len: l, end: s + l };
   }
 
   function itunesSearchUrl(term) {
@@ -284,7 +301,8 @@
     if (!d || !isSongUrl(d.song_url) || !d.song_title) return null;
     return {
       title: String(d.song_title), artist: d.song_artist ? String(d.song_artist) : '',
-      url: d.song_url, art: isSongArt(d.song_art) ? d.song_art : null, start: clampSongStart(d.song_start)
+      url: d.song_url, art: isSongArt(d.song_art) ? d.song_art : null,
+      start: songClip(d.song_start, d.song_len).start, len: songClip(d.song_start, d.song_len).len
     };
   }
 
@@ -292,7 +310,8 @@
     if (!song || !isSongUrl(song.url) || !song.title) return null;
     return {
       title: String(song.title).slice(0, 80), artist: String(song.artist || '').slice(0, 80),
-      url: song.url, art: isSongArt(song.art) ? song.art : null, start: clampSongStart(song.start)
+      url: song.url, art: isSongArt(song.art) ? song.art : null,
+      start: songClip(song.start, song.len).start, len: songClip(song.start, song.len).len
     };
   }
 
@@ -913,6 +932,11 @@
     computeStats: computeStats,
     maxVolumeMl: maxVolumeMl,
     SONG_CLIP_S: SONG_CLIP_S,
+    SONG_LEN_MIN: SONG_LEN_MIN,
+    SONG_LEN_MAX: SONG_LEN_MAX,
+    SONG_TOTAL: SONG_TOTAL,
+    clampSongLen: clampSongLen,
+    songClip: songClip,
     SONG_MAX_START: SONG_MAX_START,
     isSongUrl: isSongUrl,
     isSongArt: isSongArt,
