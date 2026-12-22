@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- Sicherheitsregel: erlaubt nur eigene Dateien, die zwei Bibliotheken von jsdelivr, Supabase und die Kartenkacheln. Bleibt die App leer, diese eine Zeile löschen. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob: https://*.supabase.co https://*.mzstatic.com https://tile.openstreetmap.org https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://itunes.apple.com; font-src 'self' data:; media-src 'self' blob: https://audio-ssl.itunes.apple.com https://audio.itunes.apple.com https://*.mzstatic.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12080d">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1348,6 +1348,9 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
 .clip-note{margin:0 0 10px}
 @media (prefers-reduced-motion:reduce){.clip-b{transition:none}.clip-b:active:not(:disabled){transform:none}}
 /*D17END*/
+/*D18START*/
+:where(*){touch-action:manipulation}
+/*D18END*/
 </style>
 </head>
 <body>

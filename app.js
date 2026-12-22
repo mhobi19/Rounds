@@ -3768,6 +3768,22 @@
       else setSongClip(c.start + d, c.len, true);
     });
     document.addEventListener('visibilitychange', function () { if (document.hidden && snd.playing) pauseSong(); });
+    /* Kein Zoomen: Pinch-Geste sperren, Doppeltippen fängt den Zoom ab, zählt aber weiter als zwei Klicks */
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) {
+      document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
+    });
+    var lastTapAt = 0;
+    document.addEventListener('touchend', function (e) {
+      var now = Date.now(), t = e.target;
+      var gap = now - lastTapAt;
+      lastTapAt = now;
+      if (gap > 350 || !e.cancelable || (e.touches && e.touches.length)) return;
+      var tag = t && t.tagName ? t.tagName : '';
+      if (/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(tag) || (t && t.isContentEditable)) return;
+      e.preventDefault();
+      var el = t && t.closest ? t.closest('button,a,summary,label,[data-action]') : null;
+      if (el && typeof el.click === 'function' && !el.disabled) el.click();
+    }, { passive: false });
     document.addEventListener('keydown', function (e) {
       if (!e.target || e.target.id !== 'chat-input' || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
       if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
