@@ -1351,6 +1351,26 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
 /*D18START*/
 :where(*){touch-action:manipulation}
 /*D18END*/
+
+/* Weicher Übergang unter der Gruppenleiste beim Scrollen. */
+#screen-app > .top{
+  position:relative;z-index:10;flex:none;
+  padding-bottom:14px;
+  background:linear-gradient(180deg,rgba(18,8,13,.96),rgba(18,8,13,.83));
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+#screen-app > .top::after{
+  content:"";position:absolute;top:calc(100% - 1px);left:0;right:0;height:22px;
+  pointer-events:none;
+  background:linear-gradient(to bottom,rgba(18,8,13,.72),rgba(18,8,13,0));
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0%,transparent 100%);
+}
+#screen-app > .top:has(+ #view.flush)::after{display:none}
+@media (prefers-reduced-transparency:reduce){
+  #screen-app > .top::after{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
 </style>
 </head>
 <body>
