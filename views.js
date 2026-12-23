@@ -154,6 +154,7 @@
           '<p class="msg" id="auth-msg" role="alert"></p>' +
           (signup ? '' : '<button type="button" class="linkbtn" data-action="auth-forgot">Passwort vergessen?</button>') +
         '</form>' +
+        '<p class="tiny muted center"><a href="datenschutz.html">Datenschutz</a> · <a href="impressum.html">Impressum</a></p>' +
       '</div>';
   }
 
@@ -809,7 +810,7 @@
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
-            '<label>Standort<select data-pref="geo"><option value="auto"' + (prefs.geo === 'off' ? '' : ' selected') + '>Standortabfrage anbieten</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
+            '<label>Standort<select data-pref="geo">' + (prefs.geo === 'ask' ? '<option value="ask" selected disabled>Noch nicht entschieden</option>' : '') + '<option value="auto"' + (prefs.geo === 'auto' ? ' selected' : '') + '>An, pro Getränk abwählbar</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
         '</section>' +
@@ -826,7 +827,8 @@
         '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
         '<details class="fold"><summary>Streak-Bonus</summary>' + '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' + '</details>' +
         (canInstall ? '<details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details>' : '') +
-        '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>');
+        '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
+        '<p class="tiny muted center"><a href="datenschutz.html">Datenschutz</a> · <a href="impressum.html">Impressum</a></p>');
     }
 
     if (kind === 'groups') {
@@ -891,7 +893,9 @@
   function geoLine(geo) {
     var s = geo && geo.status;
     if (s === 'ok') return '<span class="dot ok"></span>Standort erfasst' +
-      '<label class="check"><input id="geo-share" type="checkbox"><span>Standort mit der Gruppe teilen</span></label>';
+      '<label class="check"><input id="geo-share" type="checkbox"' + (geo.share === false ? '' : ' checked') + '><span>Auf der Gruppenkarte zeigen</span></label>';
+    if (s === 'ask') return '<span>Standort zu deinen Getränken speichern? Deine Gruppe sieht den Ort auf der Karte. Pro Getränk abwählbar. <a href="datenschutz.html">Datenschutz</a></span>' +
+      '<span style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" data-action="geo-yes">Ja, speichern</button><button type="button" class="btn" data-action="geo-no">Nein</button></span>';
     if (s === 'pending') return '<span class="dot wait"></span>Standort wird ermittelt…';
     if (s === 'off') return '<span class="dot bad"></span>Standort aus. Das Getränk erscheint nicht auf der Karte. Einstellung unter Gruppe.';
     if (s === 'denied') return '<span class="dot bad"></span>Standort nicht erlaubt. Das Getränk erscheint nicht auf der Karte.';

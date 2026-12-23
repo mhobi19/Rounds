@@ -54,7 +54,7 @@
   };
 
   function loadPrefs() {
-    var d = { camera: 'auto', geo: 'off', geoConsentVersion: 1, sound: 'on', songs: 'on', bg: window.RoundsBg ? window.RoundsBg.DEFAULT : 'aus' };
+    var d = { camera: 'auto', geo: 'ask', geoConsentVersion: 2, sound: 'on', songs: 'on', bg: window.RoundsBg ? window.RoundsBg.DEFAULT : 'aus' };
     try {
       if (!localStorage.getItem(PREF_KEY) && Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints })) d.camera = 'system';
     } catch (e) { logError('Standard-Kamera', e); }
@@ -63,7 +63,7 @@
       if (raw) {
         var o = JSON.parse(raw);
         if (o.camera === 'system') d.camera = 'system';
-        if (o.geo === 'auto' && o.geoConsentVersion === 1) d.geo = 'auto';
+        if (o.geoConsentVersion === 2 && (o.geo === 'auto' || o.geo === 'off')) d.geo = o.geo;
         if (o.sound === 'off') d.sound = 'off';
         if (o.songs === 'off') d.songs = 'off';
         if (window.RoundsBg && window.RoundsBg.has(o.bg)) d.bg = o.bg;
@@ -1725,6 +1725,7 @@
     var ls = state.log;
     if (!navigator.geolocation) { setGeo(ls, { status: 'unavailable' }); return; }
     if (state.prefs.geo === 'off') { setGeo(ls, { status: 'off' }); return; }
+    if (state.prefs.geo !== 'auto') { setGeo(ls, { status: 'ask' }); return; }
     if (lastGeo && Date.now() - lastGeo.t < 120000) { setGeo(ls, { status: 'ok', lat: lastGeo.lat, lng: lastGeo.lng }); return; }
     var perm = await permState('geolocation');
     if (state.log !== ls) return;
@@ -3224,6 +3225,18 @@
     return Object.keys(seen);
   }
 
+  async function ownNightPhotoPaths(uid) {
+    var seen = Object.create(null);
+    for (var from = 0; ; from += 1000) {
+      var r = await sb.from('night_entries').select('photo_path').eq('user_id', uid).order('id').range(from, from + 999);
+      if (r.error && r.error.code === 'PGRST205') return [];
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function (d) { if (d.photo_path) seen[d.photo_path] = true; });
+      if ((r.data || []).length < 1000) break;
+    }
+    return Object.keys(seen);
+  }
+
   async function forgetLocalAccount(uid) {
     try {
       var items = await window.RundeQueue.all();
@@ -3360,6 +3373,18 @@
     },
     'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
+    'geo-yes': function () {
+      state.prefs.geo = 'auto';
+      savePrefs();
+      if (!state.log) return;
+      setGeo(state.log, { status: 'pending' });
+      startGeo();
+    },
+    'geo-no': function () {
+      state.prefs.geo = 'off';
+      savePrefs();
+      if (state.log) setGeo(state.log, { status: 'off' });
+    },
     'log-category': function (t) { pickCategory(t.getAttribute('data-key')); },
     'log-preset': function (t) { pickPreset(t.getAttribute('data-key')); },
     'log-size': function (t) { state.log.sizeMl = parseInt(t.getAttribute('data-ml'), 10); renderSheet(); },
@@ -3578,6 +3603,12 @@
           photosGone = true;
           var x = await sb.storage.from(BUCKET).remove(paths.slice(i, i + 100));
           if (x.error) throw x.error;
+        }
+        var night = await ownNightPhotoPaths(uid);
+        for (var n = 0; n < night.length; n += 100) {
+          photosGone = true;
+          var y = await sb.storage.from('night-photos').remove(night.slice(n, n + 100));
+          if (y.error) throw y.error;
         }
         var r = await sb.rpc('delete_my_account', { p_dry: false });
         if (r.error) throw r.error;
@@ -3846,6 +3877,10 @@
     setInterval(function () { if (!document.hidden) checkUnread().catch(function (e) { logError('Chat: ungelesen', e); }); }, UNREAD_POLL_MS);
     document.addEventListener('change', function (e) {
       if (e.target.id === 'group-select') { setGroup(e.target.value); return; }
+      if (e.target.id === 'geo-share') {
+        if (state.log && state.log.geo) state.log.geo.share = e.target.checked;
+        return;
+      }
       if (e.target.getAttribute && e.target.getAttribute('data-pref')) {
         var k = e.target.getAttribute('data-pref');
         state.prefs[k] = e.target.value;
