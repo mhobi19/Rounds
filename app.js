@@ -17,7 +17,7 @@
     session: null, uid: null, profile: null,
     groups: [], group: null, members: [], drinks: [], board: [], mapDrinks: [],
     today: { points: 0, grams: 0, count: 0 },
-    tab: 'rank', period: 'heute', mapPeriod: 'woche',
+    tab: 'rank', period: 'heute', mapPeriod: 'woche', ranks: {}, credit: null, creditErr: null, creditBusy: false,
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
     feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0
@@ -973,15 +973,18 @@
         sb.from('drinks').select(DRINK_COLS).eq('group_id', gid).order('created_at', { ascending: false }).limit(60),
         sb.rpc('leaderboard', { p_group: gid, p_from: Logic.periodStart(state.period, now) }),
         mapQuery,
-        sb.from('drinks').select('points,alcohol_g,party_day,user_id').eq('group_id', gid).eq('user_id', state.uid).eq('party_day', day)
+        sb.from('drinks').select('points,alcohol_g,party_day,user_id').eq('group_id', gid).eq('user_id', state.uid).eq('party_day', day),
+        sb.rpc('group_ranks', { p_group: gid })
       ]);
-      for (var i = 0; i < res.length; i++) { if (res[i].error) throw res[i].error; }
+      for (var i = 0; i < 5; i++) { if (res[i].error) throw res[i].error; }
       if (token !== state.loadToken || !state.group || state.group.id !== gid) return;
       state.members = res[0].data || [];
       state.drinks = res[1].data || [];
       state.board = res[2].data || [];
       state.mapDrinks = res[3].data || [];
       state.today = Logic.usageToday(res[4].data || [], state.uid, day);
+      state.ranks = {};
+      if (res[5].error) { logError('Ränge laden', res[5].error); } else { (res[5].data || []).forEach(function (x) { state.ranks[x.user_id] = x.rank_id; }); }
       state.now = now;
       render(!!soft);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
@@ -1245,8 +1248,46 @@
     }
   }
 
+  /* ---------- Credits und Ränge ---------- */
+  function applyCredit(data) {
+    state.credit = data;
+    state.creditErr = null;
+    if (state.uid) {
+      if (data && data.equipped) state.ranks[state.uid] = data.equipped; else delete state.ranks[state.uid];
+    }
+  }
+
+  async function loadCredit() {
+    var uid = state.uid;
+    var r = await sb.rpc('credit_state');
+    if (uid !== state.uid) return;
+    if (r.error) {
+      logError('Credits', r.error);
+      state.credit = null;
+      state.creditErr = humanError(r.error);
+    } else {
+      applyCredit(r.data);
+    }
+    refreshGroupSheet();
+    render(true);
+  }
+
+  async function creditCall(fn, args, okMsg) {
+    if (state.creditBusy) return;
+    state.creditBusy = true;
+    try {
+      var r = await sb.rpc(fn, args);
+      if (r.error) { logError('Credits: ' + fn, r.error); toast(humanError(r.error), 'bad'); return; }
+      applyCredit(r.data);
+      if (okMsg) toast(okMsg, 'good');
+      refreshGroupSheet();
+      render(true);
+    } finally { state.creditBusy = false; }
+  }
+
   function openGroupSheet(kind) {
     if (!state.group) return;
+    if (kind === 'shop') { state.credit = null; state.creditErr = null; loadCredit(); }
     var html = Views.groupSheetView(kind, state);
     if (!html) return;
     state.gsheet = kind;
@@ -3392,6 +3433,18 @@
       playSong({ title: r.title, artist: r.artist, url: r.url, start: 0, len: Logic.SONG_LEN_MAX }, 'try');
     },
     'gsheet': function (t) { openGroupSheet(t.getAttribute('data-kind')); },
+    'credit-reload': function () { state.credit = null; state.creditErr = null; refreshGroupSheet(); loadCredit(); },
+    'buy-rank': function (t) {
+      var id = t.getAttribute('data-id'), r = Logic.rankInfo(id);
+      var it = state.credit && (state.credit.items || []).filter(function (x) { return x.id === id; })[0];
+      if (!r || !it) return;
+      if (!window.confirm('Rang „' + r.name + '“ für ' + Logic.money(it.price) + ' Credits kaufen? Das lässt sich nicht rückgängig machen.')) return;
+      creditCall('buy_rank', { p_item: id }, 'Neuer Rang: ' + r.name);
+    },
+    'equip-rank': function (t) {
+      var id = t.getAttribute('data-id') || null;
+      creditCall('equip_rank', { p_item: id }, null);
+    },
     'bg-set': function (t) { setBg(t.getAttribute('data-bg')); },
     'song-search': songSearch,
     'song-pick': function (t) {

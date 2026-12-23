@@ -38,8 +38,76 @@
   var PERIODS = [
     { value: 'heute', label: 'Heute' },
     { value: 'woche', label: 'Woche' },
+    { value: 'monat', label: 'Monat' },
     { value: 'gesamt', label: 'Gesamt' }
   ];
+
+  /* ---------- Rang-Abzeichen (SVG, Verläufe liegen einmal in index.html) ---------- */
+  function rkStar(cx, cy, r) {
+    var p = [];
+    for (var i = 0; i < 10; i++) {
+      var a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r;
+      p.push((cx + rr * Math.cos(a)).toFixed(1) + ',' + (cy + rr * Math.sin(a)).toFixed(1));
+    }
+    return 'M' + p.join('L') + 'Z';
+  }
+
+  function rkChev(y, w) {
+    return '<path d="M' + (50 - w) + ' ' + (y + 13) + ' L50 ' + y + ' L' + (50 + w) + ' ' + (y + 13) + '"/>';
+  }
+
+  /* Gibt Linien-Formen (Winkel) und Flächen-Formen (Balken, Sterne, Kranz) getrennt zurück. */
+  function rkShape(r) {
+    var n = r.step, i, line = '', area = '', sw = 6, xs;
+    if (r.tier === 1) {
+      for (i = 0; i < n; i++) line += rkChev(30 + i * 15 - (n - 1) * 5, 34);
+    } else if (r.tier === 2) {
+      sw = 5.5;
+      for (i = 0; i < n; i++) line += rkChev(40 + i * 14 - (n - 1) * 5, 30);
+      area += '<rect x="24" y="' + (24 - (n - 1) * 5) + '" width="52" height="6.5" rx="1.5"/>';
+    } else if (r.tier === 3) {
+      xs = n === 1 ? [50] : n === 2 ? [38, 62] : [26, 50, 74];
+      xs.forEach(function (x, k) { area += '<path d="' + rkStar(x, n === 3 && k === 1 ? 44 : 50, n === 1 ? 20 : 14.5) + '"/>'; });
+      area += '<rect x="22" y="74" width="56" height="5.5" rx="1.5"/>';
+    } else {
+      var R = 36;
+      for (var k = 0; k < 8; k++) {
+        var phi = (14 + k * 15.5) * Math.PI / 180;
+        [-1, 1].forEach(function (sd) {
+          var cx = 50 + sd * R * Math.sin(phi), cy = 53 + R * Math.cos(phi);
+          var rot = Math.atan2(sd * Math.cos(phi), Math.sin(phi)) * 180 / Math.PI - sd * 14;
+          area += '<ellipse cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" rx="3.4" ry="7.2" transform="rotate(' + rot.toFixed(0) + ' ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ')"/>';
+        });
+      }
+      var sp = n === 1 ? [[50, 50, 17]] : n === 2 ? [[40, 52, 11], [60, 52, 11]] : [[32, 55, 9.5], [50, 47, 11.5], [68, 55, 9.5]];
+      sp.forEach(function (q) { area += '<path d="' + rkStar(q[0], q[1], q[2]) + '"/>'; });
+    }
+    return { line: line, area: area, sw: sw };
+  }
+
+  function rankSvg(id, big) {
+    var r = Logic.rankInfo(id);
+    if (!r) return '';
+    var o = rkShape(r), f = r.tier < 3 ? 'rk-brass' : 'rk-gold';
+    function layer(attrsLine, attrsArea, extra) {
+      return '<g' + (extra || '') + '>' +
+        (o.line ? '<g fill="none" stroke-linejoin="miter" ' + attrsLine + '>' + o.line + '</g>' : '') +
+        (o.area ? '<g stroke-linejoin="round" ' + attrsArea + '>' + o.area + '</g>' : '') + '</g>';
+    }
+    var out = '';
+    if (big) out += layer('stroke="#000" stroke-width="' + (o.sw + 1) + '"', 'fill="#000" stroke="#000" stroke-width="2"', ' transform="translate(0 2.5)" opacity=".55" filter="url(#rk-sh)"');
+    out += layer('stroke="url(#rk-edge)" stroke-width="' + (o.sw + 2.6) + '"', 'fill="url(#rk-edge)" stroke="url(#rk-edge)" stroke-width="2.4"');
+    out += layer('stroke="url(#' + f + ')" stroke-width="' + o.sw + '"', 'fill="url(#' + f + ')" stroke="url(#' + f + ')" stroke-width=".6"');
+    out += layer('stroke="#fff" stroke-opacity=".45" stroke-width="1.2"', 'fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".9"', ' transform="translate(-.4 -1)"');
+    return '<svg viewBox="' + (big ? '0 0 100 100' : '8 8 84 84') + '" role="img" aria-label="Rang ' + esc(r.name) + '">' + out + '</svg>';
+  }
+
+  function rankBadge(state, uid) {
+    var id = state && state.ranks ? state.ranks[uid] : null;
+    var r = id ? Logic.rankInfo(id) : null;
+    return r ? '<span class="rk" title="' + esc(r.name) + '">' + rankSvg(id, false) + '</span>' : '';
+  }
+
 
   /* ---------- Anmeldung ---------- */
   function authView(mode) {
@@ -189,7 +257,8 @@
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state);
+    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state) +
+      '<div class="rs-launches"><button type="button" class="rs-launch" data-action="gsheet" data-kind="shop">Credits &amp; Ränge <span aria-hidden="true">↗</span></button></div>';
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -207,7 +276,7 @@
         return '<div class="pod p' + r.rank + (me ? ' me' : '') + '">' +
           (r.rank === 1 ? '<span class="pod-crown">' + icon('b-sieger') + '</span>' : '') +
           '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
-          '<span class="pod-name">' + esc(r.display_name) + (me ? '<em>du</em>' : '') + '</span>' +
+          '<span class="pod-name">' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</span>' +
           '<span class="pod-pts">' + fmt(r.points) + '</span>' +
           '<small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' +
           dbar(r.points, maxPts, r.rank === 1 && r.points > 0) +
@@ -221,7 +290,7 @@
       return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + '">' +
         '<span class="pos' + medal + '">' + r.rank + '</span>' +
         '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
-        '<span class="who"><b>' + esc(r.display_name) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' + dbar(r.points, maxPts, r.rank === 1 && r.points > 0) + '</span>' +
+        '<span class="who"><b>' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' + dbar(r.points, maxPts, r.rank === 1 && r.points > 0) + '</span>' +
         '<span class="pts">' + fmt(r.points) + '</span>' +
       '</li>';
     }).join('') + '</ol></div>';
@@ -423,7 +492,7 @@
         (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
         '<span class="shot-by"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
-          '<span class="shot-who"><b>' + esc(name) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></span>' +
+          '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></span>' +
       '</button>' +
       '<div class="post-body">' +
         '<div class="post-row">' +
@@ -611,6 +680,7 @@
       (isAdmin
         ? grow('manage', 'sliders', 'Gruppe verwalten', 'Name, Limits, Streak, Code, Sicherung')
         : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
+      grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
       grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
       grow('groups', 'plus', 'Weitere Gruppen', 'Beitreten oder erstellen') +
@@ -629,6 +699,56 @@
       '<div class="sheet-body">' + body + '</div></div>';
   }
 
+
+  function shopSheet(state) {
+    var c = state.credit;
+    if (!c) {
+      return gsheet('Credits & Ränge', state.creditErr
+        ? '<p class="msg" role="alert">' + esc(state.creditErr) + '</p><button type="button" class="btn wide" data-action="credit-reload">Erneut laden</button>'
+        : '<p class="tiny muted">Wird geladen …</p>');
+    }
+    var price = {}, owned = {};
+    (c.items || []).forEach(function (i) { price[i.id] = i.price; });
+    (c.owned || []).forEach(function (i) { owned[i] = true; });
+    var bal = Number(c.balance) || 0;
+    var nx = Logic.nextRank(c.owned);
+    var html = '<section class="cr-head"><div class="cr-bal"><span class="cr-n">' + Logic.money(bal) + '</span><small>Credits</small></div>' +
+      '<p class="tiny muted">Verdient ' + Logic.money(c.earned) + ', ausgegeben ' + Logic.money(c.spent) + '</p></section>';
+    if (nx && price[nx.id]) {
+      var p = price[nx.id], pct = Math.max(0, Math.min(100, Math.round(bal / p * 100)));
+      html += '<section class="cr-next"><div class="cr-next-b">' + rankSvg(nx.id, true) + '</div><div class="cr-next-t">' +
+        '<small>Nächster Rang</small><b>' + esc(nx.name) + '</b><span class="cr-price">' + Logic.money(p) + ' Credits</span>' +
+        '<div class="cr-bar" role="img" aria-label="' + pct + ' Prozent erreicht"><i style="width:' + pct + '%"></i></div>' +
+        (bal >= p
+          ? '<button type="button" class="btn" data-action="buy-rank" data-id="' + esc(nx.id) + '">Kaufen</button>'
+          : '<small>Noch ' + Logic.money(p - bal) + ' Credits</small>') +
+        '</div></section>';
+    } else if (!nx) {
+      html += '<p class="tiny muted">Du hast alle Ränge.</p>';
+    }
+    for (var t = 1; t <= 4; t++) {
+      html += '<section class="cr-tier"><h3>Stufe ' + Logic.TIER_ROMAN[t - 1] + ' <small>' + esc(Logic.TIER_NAMES[t - 1]) + '</small></h3><div class="cr-grid">';
+      Logic.RANKS.filter(function (r) { return r.tier === t; }).forEach(function (r) {
+        var have = !!owned[r.id], on = c.equipped === r.id;
+        html += '<div class="rk-card t' + t + (on ? ' on' : '') + (have ? '' : ' locked') + '">' + rankSvg(r.id, true) +
+          '<b>' + esc(r.name) + '</b><span>' + (have ? (on ? 'Aktiv' : 'Im Besitz') : Logic.money(price[r.id] || 0)) + '</span>' +
+          (have
+            ? '<button type="button" class="btn ghost" data-action="equip-rank" data-id="' + (on ? '' : esc(r.id)) + '">' + (on ? 'Ablegen' : 'Tragen') + '</button>'
+            : '') + '</div>';
+      });
+      html += '</div></section>';
+    }
+    html += '<details class="fold"><summary>So kommen Credits rein</summary><p class="tiny muted">Verbucht wird nach dem Abend, also ab dem nächsten Tag um 6 Uhr. Je ganzer Punkt gibt es 1 Credit. Abendsieg in einer Gruppe: 100 Credits, mit mindestens 3 Punkten und mindestens 2 Beteiligten. Monatswertung, nachdem der Monat vorbei ist: Platz 1 bekommt 500, Platz 2 250, Platz 3 100 Credits, mit mindestens 10 Punkten. Angezweifelte Getränke zählen nicht. Ränge gibt es der Reihe nach, einmal gekauft gehören sie dir.</p></details>';
+    var rec = c.recent || [];
+    html += '<section class="gsec"><h3>Zuletzt gutgeschrieben</h3>' + (rec.length
+      ? '<ul class="cr-list">' + rec.map(function (a) {
+          return '<li><span>' + esc(Logic.creditLabel(a)) + (a.group ? '<small>' + esc(a.group) + '</small>' : '') + '</span><b>+' + Logic.money(a.amount) + '</b></li>';
+        }).join('') + '</ul>'
+      : '<p class="tiny muted">Noch nichts. Nach dem ersten abgeschlossenen Abend erscheinen hier die Credits.</p>') + '</section>' +
+      '<p class="msg" id="group-msg" role="alert"></p>';
+    return gsheet('Credits & Ränge', html);
+  }
+
   function groupSheetView(kind, state) {
     var g = state.group;
     if (!g) return '';
@@ -638,6 +758,8 @@
     var lpTxt = g.daily_limit == null ? '' : fmt(g.daily_limit);
     var lgTxt = g.alcohol_limit_g == null ? '' : fmt(g.alcohol_limit_g);
     var streakOn = !!g.streak_on;
+
+    if (kind === 'shop') return shopSheet(state);
 
     if (kind === 'members') {
       return gsheet('Mitglieder (' + members.length + ')',

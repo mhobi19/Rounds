@@ -169,7 +169,47 @@
   function periodStart(period, now) {
     if (period === 'heute') return partyDay(now);
     if (period === 'woche') return partyDay(new Date(now.getTime() - 6 * 24 * 3600 * 1000));
+    if (period === 'monat') return partyDay(now).slice(0, 8) + '01';
     return null;
+  }
+
+
+  /* ---------- Credits und Ränge (Preise kommen vom Server) ---------- */
+  var RANKS = [
+    { id: 'r1a', tier: 1, step: 1, name: 'Gast' }, { id: 'r1b', tier: 1, step: 2, name: 'Stammgast' }, { id: 'r1c', tier: 1, step: 3, name: 'Stammtisch' },
+    { id: 'r2a', tier: 2, step: 1, name: 'Zapfer' }, { id: 'r2b', tier: 2, step: 2, name: 'Schankmeister' }, { id: 'r2c', tier: 2, step: 3, name: 'Kellermeister' },
+    { id: 'r3a', tier: 3, step: 1, name: 'Wirt' }, { id: 'r3b', tier: 3, step: 2, name: 'Oberwirt' }, { id: 'r3c', tier: 3, step: 3, name: 'Hauptwirt' },
+    { id: 'r4a', tier: 4, step: 1, name: 'Zunftmeister' }, { id: 'r4b', tier: 4, step: 2, name: 'Ehrenwirt' }, { id: 'r4c', tier: 4, step: 3, name: 'Legende' }
+  ];
+  var TIER_NAMES = ['Winkel', 'Winkel mit Balken', 'Sterne', 'Gold mit Kranz'];
+  var TIER_ROMAN = ['I', 'II', 'III', 'IV'];
+  var MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+  function rankInfo(id) {
+    for (var i = 0; i < RANKS.length; i++) if (RANKS[i].id === id) return RANKS[i];
+    return null;
+  }
+
+  function nextRank(owned) {
+    var have = {};
+    (owned || []).forEach(function (x) { have[x] = true; });
+    for (var i = 0; i < RANKS.length; i++) if (!have[RANKS[i].id]) return RANKS[i];
+    return null;
+  }
+
+  function money(n) {
+    var v = Math.round(Number(n) || 0);
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function creditLabel(a) {
+    var ref = String(a.ref || '');
+    if (a.kind === 'monat_sieg') {
+      var mi = parseInt(ref.slice(5, 7), 10) - 1;
+      return 'Monatswertung ' + (MONTHS_DE[mi] || '') + ' ' + ref.slice(0, 4);
+    }
+    var day = ref.slice(8, 10) + '.' + ref.slice(5, 7) + '.';
+    return (a.kind === 'abend_sieg' ? 'Abendsieg ' : 'Punkte am Abend ') + day;
   }
 
   function fmt(n) {
@@ -782,7 +822,7 @@
     };
   }
 
-  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Dieser Rang|Diesen Rang|Erst der Rang|Zu wenig Credits|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -973,6 +1013,13 @@
     awardPoints: awardPoints,
     partyDay: partyDay,
     periodStart: periodStart,
+    RANKS: RANKS,
+    TIER_NAMES: TIER_NAMES,
+    TIER_ROMAN: TIER_ROMAN,
+    rankInfo: rankInfo,
+    nextRank: nextRank,
+    money: money,
+    creditLabel: creditLabel,
     fmt: fmt,
     describeSize: describeSize,
     drinkLabel: drinkLabel,
