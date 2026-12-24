@@ -411,6 +411,7 @@
     renderGroupSelect();
     await refreshPending();
     render(false);
+    $('boot').hidden = true;
     await refreshGroupData(false);
     flushQueue(false);
   }
@@ -507,7 +508,12 @@
       p_taken_at: item.takenAt
     };
     if (item.song) args.p_song = item.song;
-    var r = await sb.rpc('log_drink', args);
+    // log_drink_once zählt dasselbe Foto nur einmal (migration_paket34.sql), sonst altes log_drink.
+    var r = await sb.rpc('log_drink_once', args);
+    if (r.error && r.error.code === 'PGRST202') {
+      logError('Doppel-Schutz fehlt (migration_paket34.sql)', r.error);
+      r = await sb.rpc('log_drink', args);
+    }
     if (r.error && item.song && chatTableMissing(r.error)) {
       var se = new Error('Song braucht das Datenbank-Update (migration_paket18.sql). Song entfernen oder Update einspielen.');
       se.code = 'SONG_DB';
@@ -1033,7 +1039,9 @@
       if (state.usageAsked !== state.uid) { state.usageAsked = state.uid; initUsage().catch(function (e) { logError('Nutzung laden', e); }); }
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       state.now = now;
-      render(!!soft);
+      var first = state.loadedGroup !== gid;
+      state.loadedGroup = gid;
+      render(!!soft && !first);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
       if (window.RoundsTutorial && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
       if (state.rankMode === 'stats' && !soft) loadStats();
@@ -1041,6 +1049,7 @@
     } catch (e) {
       logError('Daten laden', e);
       if (!soft) toast(humanError(e), 'bad');
+      if (token === state.loadToken && state.loadedGroup !== gid) { state.loadedGroup = gid; render(false); }
     }
   }
 
@@ -1409,9 +1418,16 @@
     img.addEventListener('error', done, { once: true });
   }
 
+  function softSwap(fn) {
+    if (!document.startViewTransition || reducedMotion()) { fn(); return; }
+    document.startViewTransition(function () { skipAnim = true; fn(); });
+  }
+
   function tabHtml(tab) {
     if (tab === 'admin') return Views.adminView(state);
     var html;
+    var waiting = (tab === 'rank' || tab === 'feed') && !state.offline && state.group && state.loadedGroup !== state.group.id;
+    if (waiting) return Views.pendingBar(state) + Views.skeletonView(tab);
     if (tab === 'feed') html = Views.feedView(state);
     else if (tab === 'group') html = Views.groupView(state);
     else html = Views.rankView(state);
@@ -1594,6 +1610,47 @@
     }
     document.addEventListener('touchend', function () { release(false); }, { passive: true });
     document.addEventListener('touchcancel', function () { release(true); }, { passive: true });
+  }
+
+  /* ---------- Fenster nach unten wegwischen (Griff oder Kopfzeile) ---------- */
+  function initSheetSwipe() {
+    var s = $('sheet');
+    var d = null;
+    function reset(card) {
+      card.style.transition = 'transform 260ms var(--spring)';
+      card.style.transform = '';
+    }
+    s.addEventListener('touchstart', function (e) {
+      d = null;
+      var t = e.target;
+      if (e.touches.length !== 1 || !t.closest) return;
+      var card = t.closest('.sheet-card');
+      if (!card || t.closest('button,input,select,textarea,a,label')) return;
+      if (t !== card && !t.closest('.sheet-head')) return;
+      d = { card: card, y: e.touches[0].clientY, t: Date.now(), dy: 0 };
+    }, { passive: true });
+    s.addEventListener('touchmove', function (e) {
+      if (!d) return;
+      d.dy = Math.max(0, e.touches[0].clientY - d.y);
+      if (e.cancelable) e.preventDefault();
+      d.card.style.animation = 'none';
+      d.card.style.transition = 'none';
+      d.card.style.transform = 'translate3d(0,' + d.dy + 'px,0)';
+    }, { passive: false });
+    function end(cancelled) {
+      if (!d) return;
+      var x = d;
+      d = null;
+      var far = x.dy > 120 || (x.dy > 40 && x.dy / Math.max(1, Date.now() - x.t) > 0.6);
+      // Ein Getränk mit Foto geht nicht durch eine Wischgeste verloren.
+      var keep = state.log && (state.log.blob || state.log.saving);
+      if (cancelled || !far || keep) { reset(x.card); return; }
+      x.card.style.transition = 'transform 180ms ease-in';
+      x.card.style.transform = 'translate3d(0,100%,0)';
+      setTimeout(function () { if (x.card.isConnected) closeSheet(); }, reducedMotion() ? 0 : 180);
+    }
+    s.addEventListener('touchend', function () { end(false); }, { passive: true });
+    s.addEventListener('touchcancel', function () { end(true); }, { passive: true });
   }
 
   /* ---------- Fotos (signierte Links) ---------- */
@@ -3435,7 +3492,7 @@
     'usage-yes': function () { return setUsage('on'); },
     'usage-no': function () { return setUsage('off'); },
     'admin-reload': function () { state.admin = null; state.adminErr = null; render(false); loadAdmin(); },
-    'admintab': function (t) { state.adminTab = t.getAttribute('data-mode'); render(false); },
+    'admintab': function (t) { var mode = t.getAttribute('data-mode'); softSwap(function () { state.adminTab = mode; render(false); }); },
     'tutorial-start': function () {
       closeSheet();
       state.rankMode = 'board';
@@ -3811,6 +3868,7 @@
     });
 
     initSwipe();
+    initSheetSwipe();
     initIndicatorPreview();
 
     var wrEl = $('wrapped');
@@ -3947,7 +4005,7 @@
     document.addEventListener('change', function (e) {
       if (e.target.id === 'group-select') {
         if (e.target.value === '__new') { renderGroupSelect(); openGroupSheet('groups'); return; }
-        setGroup(e.target.value); return;
+        var gid = e.target.value; softSwap(function () { setGroup(gid); }); return;
       }
       if (e.target.id === 'usage-select') { setUsage(e.target.value); return; }
       if (e.target.id === 'period-select') { state.period = e.target.value; loadBoard(); render(false); return; }

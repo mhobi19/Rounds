@@ -512,6 +512,12 @@
   }
 
   /* ---------- Offline-Warteschlange ---------- */
+  function skeletonView(tab) {
+    var row = '<div class="sk-row"><i class="sk sk-dot"></i><span><i class="sk sk-a"></i><i class="sk sk-b"></i></span></div>';
+    var body = tab === 'feed' ? '<i class="sk sk-photo"></i><i class="sk sk-photo"></i>' : '<i class="sk sk-hero"></i>' + row + row + row;
+    return '<div class="skel" role="status" aria-label="Lädt">' + body + '</div>';
+  }
+
   function pendingBar(state) {
     var items = state.pending || [];
     var waiting = items.filter(function (i) { return !i.failed; });
@@ -1326,6 +1332,7 @@
     installBanner: installBanner,
     installSheet: installSheet,
     pendingBar: pendingBar,
+    skeletonView: skeletonView,
     pendingCard: pendingCard,
     feedView: feedView,
     galleryView: galleryView,
