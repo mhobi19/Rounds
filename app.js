@@ -236,6 +236,7 @@
 
   /* ---------- Anmeldung ---------- */
   function showAuth() {
+    if (window.RoundsTutorial) window.RoundsTutorial.stop();
     $('screen-app').hidden = true;
     document.body.setAttribute('data-scene', 'auth');
     var a = $('screen-auth');
@@ -989,6 +990,7 @@
       state.now = now;
       render(!!soft);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
+      if (window.RoundsTutorial && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
       if (state.rankMode === 'stats' && !soft) loadStats();
       if (state.tab === 'feed' && state.feedMode === 'gallery' && !soft) loadGallery();
     } catch (e) {
@@ -3375,6 +3377,11 @@
     },
     'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
+    'tutorial-start': function () {
+      closeSheet();
+      state.rankMode = 'board';
+      if (window.RoundsTutorial) window.RoundsTutorial.start(state.uid);
+    },
     'geo-yes': function () {
       state.prefs.geo = 'auto';
       savePrefs();

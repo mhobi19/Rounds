@@ -841,6 +841,7 @@
     if (kind === 'help') {
       var canInstall = state.installMode && state.installMode !== 'none';
       return gsheet('Erklärungen',
+        '<button type="button" class="btn wide" data-action="tutorial-start">Tutorial abspielen</button>' +
         '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
         '<details class="fold"><summary>Streak-Bonus</summary>' + '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' + '</details>' +
         (canInstall ? '<details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details>' : '') +

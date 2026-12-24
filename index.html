@@ -1184,6 +1184,27 @@ em{border-color:var(--vio-35)}
 .shopc-n{flex:none;display:flex;flex-direction:column;align-items:flex-end}
 .shopc-n b{font-size:26px;font-variant-numeric:tabular-nums;color:var(--gold)}
 @media (prefers-reduced-motion:reduce){.shopc{transition:none}.shopc:active{transform:none}}
+.tut{position:fixed;inset:0;z-index:200;touch-action:none}
+.tut.plain{background:rgba(8,3,6,.82)}
+.tut [hidden]{display:none}
+.tut-hole{position:fixed;border:2px solid var(--gold);border-radius:14px;box-shadow:0 0 0 200vmax rgba(8,3,6,.78);pointer-events:none}
+.tut-tap{position:fixed;background:transparent;border:0;border-radius:14px;cursor:pointer}
+.tut-card{position:fixed;left:16px;right:16px;max-width:440px;margin:0 auto;padding:18px;border-radius:16px;background:var(--s1);border:1px solid var(--line);color:var(--tx)}
+.tut-card.low{bottom:calc(var(--nav) + 24px + env(safe-area-inset-bottom))}
+.tut-card.high{top:calc(16px + env(safe-area-inset-top))}
+.tut-card.mid{top:50%;transform:translateY(-50%)}
+.tut-card h2{margin:4px 0 6px;font-size:20px}
+.tut-card p{margin:0;line-height:1.5}
+.tut-count{color:var(--mut);font-variant-numeric:tabular-nums}
+.tut-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+.tut-row .btn:disabled{opacity:.45}
+.tut-skip{background:none;border:0;color:var(--mut);font:inherit;font-size:13px;text-decoration:underline;padding:10px 0;cursor:pointer}
+.tut-drinks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.tut-drinks button{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--tx);cursor:pointer}
+.tut-drinks button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+.tut button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.tut button:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){.tut button:active{transform:none}}
 /* Bewegungsfeinschliff: schnellere Übergänge, kein Podium aus dem Nichts */
 #view.anim .pod-step{animation-duration:.3s}
 @keyframes podgrow{from{transform:scaleY(.9);opacity:.72}to{transform:scaleY(1);opacity:1}}
@@ -1558,6 +1579,7 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
 <script src="queue.js"></script>
 <script src="stories-core.js"></script>
 <script src="stories-ui.js"></script>
+<script src="tutorial.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
