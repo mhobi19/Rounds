@@ -279,29 +279,46 @@
       '<div class="usage-row"><button type="button" class="btn" data-action="usage-yes">Ja</button><button type="button" class="btn" data-action="usage-no">Nein</button></div></div>';
   }
 
-  function adminSheet(state) {
+  function adminView(state) {
+    if (!state.isOwner) return '';
+    var head = '<div class="stack adm"><div class="adm-head"><h2>Dashboard</h2><button type="button" class="linkbtn" data-action="admin-reload">Aktualisieren</button></div>';
     var a = state.admin;
-    if (!a) return gsheet('Admin-Dashboard', state.adminErr
-      ? '<p class="msg" role="alert">' + esc(state.adminErr) + '</p><button type="button" class="btn wide" data-action="admin-reload">Erneut laden</button>'
-      : '<p class="tiny muted">Wird geladen …</p>');
+    if (!a) return head + (state.adminErr ? '<p class="msg" role="alert">' + esc(state.adminErr) + '</p>' : '<p class="tiny muted">Wird geladen …</p>') + '</div>';
+    var tab = state.adminTab === 'people' ? 'people' : 'over';
+    head += seg('admintab', 'mode', [{ value: 'over', label: 'Übersicht' }, { value: 'people', label: 'Personen' }], tab);
     var day = function (iso) {
       var d = new Date(iso);
       return iso && !isNaN(d.getTime()) ? d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : 'keine Daten';
     };
-    var big = function (n, label) { return '<div class="adm-n"><b>' + Logic.money(n) + '</b><small>' + label + '</small></div>'; };
-    var line = function (label, n) { return '<p class="gline"><span>' + label + '</span><b>' + Logic.money(n) + '</b></p>'; };
-    var people = (a.people || []).map(function (p) {
-      var seen = !!p.last_at;
-      return '<details class="fold"><summary>' + esc(p.name) + ' <small class="muted">' + (seen ? 'zuletzt ' + day(p.last_at) : 'keine Daten') + '</small></summary>' +
-        (seen ? line('Öffnungen, 30 Tage', p.opens) + line('Aktive Tage, 30 Tage', p.days) + '<p class="gline"><span>Als App installiert</span><b>' + (p.installed ? 'ja' : 'nicht gesehen') + '</b></p>' : '') +
-        line('Getränke', p.drinks) + line('Gekaufte Ränge', p.ranks) + '<p class="gline"><span>Angemeldet seit</span><b>' + day(p.joined) + '</b></p></details>';
-    }).join('');
-    return gsheet('Admin-Dashboard',
-      '<div class="adm-top">' + big(a.users, 'Konten') + big(a.active_7d, 'aktiv, 7 Tage') + big(a.drinks_7d, 'Getränke, 7 Tage') + '</div>' +
-      '<details class="fold"><summary>Weitere Zahlen</summary>' + line('Neue Konten, 7 Tage', a.new_7d) + line('Getränke gesamt', a.drinks) + line('Rang-Käufe', a.purchases) +
-        line('Ausgegebene Credits', a.spent) + line('Als App installiert', a.installed) + '</details>' +
-      '<h3>Personen</h3>' + people +
-      '<p class="tiny muted">Öffnungen und Installation gibt es nur von Leuten, die zugestimmt haben.</p>');
+    var line = function (label, value) { return '<p class="adm-line"><span>' + label + '</span><b>' + value + '</b></p>'; };
+
+    if (tab === 'people') {
+      var people = a.people || [];
+      var max = people.reduce(function (m, p) { return Math.max(m, Number(p.opens) || 0); }, 1);
+      return head + '<div class="adm-list">' + people.map(function (p) {
+        var seen = !!p.last_at;
+        return '<details class="adm-p"><summary><span class="adm-av">' + esc(Logic.initial(p.name)) + '</span>' +
+          '<span class="adm-who"><b>' + esc(p.name) + '</b><span class="adm-meter"><i style="width:' + Math.round((Number(p.opens) || 0) / max * 100) + '%"></i></span>' +
+          '<small>' + (seen ? 'zuletzt ' + day(p.last_at) : 'keine Daten') + '</small></span>' +
+          '<span class="adm-cnt"><b>' + Logic.money(p.drinks) + '</b><small>Getränke</small></span></summary>' +
+          '<div class="adm-more">' + (seen ? line('Öffnungen, 30 Tage', Logic.money(p.opens)) + line('Aktive Tage, 30 Tage', Logic.money(p.days)) + line('Als App installiert', p.installed ? 'ja' : 'nicht gesehen') : '') +
+          line('Gekaufte Ränge', Logic.money(p.ranks)) + line('Angemeldet seit', day(p.joined)) + '</div></details>';
+      }).join('') + '</div><p class="tiny muted">Öffnungen und Installation gibt es nur von Leuten, die zugestimmt haben.</p></div>';
+    }
+
+    var hero = '<section class="adm-hero"><small>Aktiv in den letzten 7 Tagen</small><p><b>' + Logic.money(a.active_7d) + '</b><span>von ' + Logic.money(a.users) + ' Konten</span></p></section>';
+    var chart = '';
+    if (a.series && a.series.length) {
+      var top = a.series.reduce(function (m, x) { return Math.max(m, x.drinks); }, 1);
+      var sum = a.series.reduce(function (m, x) { return m + x.drinks; }, 0);
+      chart = '<section class="adm-chart"><div class="adm-chart-h"><small>Getränke, 14 Tage</small><b>' + Logic.money(sum) + '</b></div>' +
+        '<div class="adm-bars" role="img" aria-label="' + sum + ' Getränke in 14 Tagen, höchstens ' + top + ' an einem Tag">' + a.series.map(function (x, i) {
+          return '<span class="adm-col' + (i === a.series.length - 1 ? ' now' : '') + '"><i style="height:' + (x.drinks ? Math.max(6, Math.round(x.drinks / top * 100)) : 2) + '%"></i></span>';
+        }).join('') + '</div><div class="adm-axis"><span>' + day(a.series[0].day) + '</span><span>heute</span></div></section>';
+    }
+    return head + hero + chart + '<section class="adm-list">' +
+      line('Getränke, 7 Tage', Logic.money(a.drinks_7d)) + line('Getränke gesamt', Logic.money(a.drinks)) + line('Neue Konten, 7 Tage', Logic.money(a.new_7d)) +
+      line('Als App installiert', Logic.money(a.installed)) + line('Rang-Käufe', Logic.money(a.purchases)) + line('Ausgegebene Credits', Logic.money(a.spent)) + '</section></div>';
   }
 
   function periodRow(state, mode) {
@@ -738,7 +755,6 @@
         : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
       grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
-      (state.isOwner ? grow('admin', 'sliders', 'Admin-Dashboard', 'Nutzung der App') : '') +
       grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
     '</div>';
 
@@ -876,8 +892,6 @@
           '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
           '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></section>');
     }
-
-    if (kind === 'admin') return state.isOwner ? adminSheet(state) : '';
 
     if (kind === 'help') {
       var canInstall = state.installMode && state.installMode !== 'none';
@@ -1320,6 +1334,7 @@
     groupView: groupView,
     groupSheetView: groupSheetView,
     moreLabel: moreLabel,
+    adminView: adminView,
     logSheetView: logSheetView,
     logSong: logSong,
     songResults: songResults,

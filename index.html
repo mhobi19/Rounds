@@ -1179,9 +1179,43 @@ em{border-color:var(--vio-35)}
 .usage-ask a{color:var(--gold)}
 .prow .linkbtn{color:var(--mut)}
 .usage-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.adm-top{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
-.adm-n b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
-.adm-n small{color:var(--mut);font-size:12px}
+.tabs button[hidden]{display:none}
+.tabs.adm{grid-template-columns:repeat(2,minmax(0,1.5fr)) auto repeat(3,minmax(0,1fr))}
+.tabs.adm .tab-indicator{display:none}
+.tabs.adm button.on::before{display:block}
+.adm-head{display:flex;justify-content:space-between;align-items:center}
+.adm-head h2{margin:0;font-size:24px}
+.adm small{color:var(--mut);font-size:12px}
+.adm-head .linkbtn{color:var(--mut)}
+.adm-hero{padding:4px 2px}
+.adm-hero p{display:flex;align-items:baseline;gap:12px;margin:0}
+.adm-hero p b{font-size:76px;line-height:1.05;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.adm-hero p span{color:var(--mut)}
+.adm-chart,.adm-list{background:var(--s1);border:1px solid var(--line);border-radius:16px}
+.adm-chart{padding:16px}
+.adm-chart-h{display:flex;justify-content:space-between;align-items:baseline}
+.adm-chart-h b{font-size:22px;font-variant-numeric:tabular-nums}
+.adm-bars{display:flex;align-items:flex-end;gap:6px;height:120px;margin:14px 0 8px}
+.adm-col{flex:1;height:100%;display:flex;align-items:flex-end}
+.adm-col i{display:block;width:100%;border-radius:4px;background:var(--line)}
+.adm-col i:not([style="height:2%"]){background:color-mix(in oklch,var(--gold) 45%,transparent)}
+.adm-col.now i:not([style="height:2%"]){background:var(--gold)}
+.adm-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+.adm-list{padding:4px 16px}
+.adm-line{display:flex;justify-content:space-between;gap:12px;margin:0;padding:12px 0;font-size:14px}
+.adm-line+.adm-line,.adm-p+.adm-p{border-top:1px solid var(--line)}
+.adm-line span{color:var(--mut)}
+.adm-line b{font-variant-numeric:tabular-nums}
+.adm-p summary{display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer;list-style:none}
+.adm-p summary::-webkit-details-marker{display:none}
+.adm-p summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.adm-av{flex:none;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-weight:700;background:var(--line)}
+.adm-who{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.adm-meter{height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+.adm-meter i{display:block;height:100%;background:var(--gold)}
+.adm-cnt{flex:none;display:flex;flex-direction:column;align-items:flex-end}
+.adm-cnt b{font-size:20px;font-variant-numeric:tabular-nums}
+.adm-more{padding:0 0 8px 50px}
 .shopc{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font:inherit;color:var(--tx);cursor:pointer;padding:14px;border-radius:16px;border:1px solid var(--gold);background:var(--s1);transition:transform .5s var(--spring)}
 .shopc:active{transform:scale(.97);transition-duration:.08s}
 .shopc:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
@@ -1552,6 +1586,7 @@ body[data-scene=group] #bg canvas{transform:translate3d(-18px,0,0)}
     <button class="plus" data-action="open-log" aria-label="Getränk loggen"><svg class="ic" aria-hidden="true"><use href="#i-plus"></use></svg></button>
     <button data-tab="map"><svg class="ic" aria-hidden="true"><use href="#i-map"></use></svg>Karte</button>
     <button data-tab="group"><svg class="ic" aria-hidden="true"><use href="#i-users"></use></svg>Gruppe</button>
+    <button data-tab="admin" hidden><svg class="ic" aria-hidden="true"><use href="#i-sliders"></use></svg>Admin</button>
     <span class="tab-indicator" aria-hidden="true"></span>
   </nav>
 </section>

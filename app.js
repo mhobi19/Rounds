@@ -998,7 +998,7 @@
     var r = await sb.rpc('admin_stats');
     if (r.error) { logError('Admin-Zahlen', r.error); state.adminErr = humanError(r.error); }
     else { state.admin = r.data; state.adminErr = null; }
-    refreshGroupSheet();
+    if (state.tab === 'admin') render(false);
   }
 
   async function refreshGroupData(soft) {
@@ -1167,6 +1167,12 @@
       b.classList.toggle('on', b.getAttribute('data-tab') === state.tab);
     });
     var nav = document.querySelector('.tabs');
+    if (state.tab === 'admin' && !state.isOwner) state.tab = 'rank';
+    if (nav) {
+      nav.classList.toggle('adm', !!state.isOwner);
+      var admin = nav.querySelector('[data-tab="admin"]');
+      if (admin) { admin.hidden = !state.isOwner; admin.classList.toggle('on', state.tab === 'admin'); }
+    }
     var shifts = { rank: '0%', feed: '100%', map: '300%', group: '400%' };
     if (nav) nav.style.setProperty('--tab-shift', shifts[state.tab] || '0%');
   }
@@ -1271,7 +1277,7 @@
     view.classList.remove('map-enter');
     leaveMap();
     view.classList.remove('flush');
-    if (soft && state.tab === 'group') return;
+    if (soft && (state.tab === 'group' || state.tab === 'admin')) return;
     var scroll = view.scrollTop;
     var previousSegments = soft ? null : captureSegPositions(view);
     var html = tabHtml(state.tab);
@@ -1336,7 +1342,6 @@
 
   function openGroupSheet(kind) {
     if (!state.group) return;
-    if (kind === 'admin') { state.admin = null; state.adminErr = null; loadAdmin(); }
     if (kind === 'shop') { state.credit = null; state.creditErr = null; loadCredit(); }
     var html = Views.groupSheetView(kind, state);
     if (!html) return;
@@ -1405,6 +1410,7 @@
   }
 
   function tabHtml(tab) {
+    if (tab === 'admin') return Views.adminView(state);
     var html;
     if (tab === 'feed') html = Views.feedView(state);
     else if (tab === 'group') html = Views.groupView(state);
@@ -1424,6 +1430,7 @@
     slideDir = from === to || from < 0 || to < 0 ? null : (to > from ? 'next' : 'prev');
     state.tab = tab;
     render(false);
+    if (tab === 'admin') loadAdmin();
   }
 
 
@@ -1443,6 +1450,7 @@
     }
 
     function eligible(t, x) {
+      if (TAB_ORDER.indexOf(state.tab) < 0) return false;
       if (busy || !state.session || !state.group || overlayOpen()) return false;
       var app = $('screen-app');
       if (!app || app.hidden) return false;
@@ -3426,7 +3434,8 @@
     'close-sheet': closeSheet,
     'usage-yes': function () { return setUsage('on'); },
     'usage-no': function () { return setUsage('off'); },
-    'admin-reload': function () { state.admin = null; state.adminErr = null; refreshGroupSheet(); loadAdmin(); },
+    'admin-reload': function () { state.admin = null; state.adminErr = null; render(false); loadAdmin(); },
+    'admintab': function (t) { state.adminTab = t.getAttribute('data-mode'); render(false); },
     'tutorial-start': function () {
       closeSheet();
       state.rankMode = 'board';
