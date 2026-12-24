@@ -1162,7 +1162,7 @@ em{border-color:var(--vio-35)}
 @media (prefers-reduced-motion:reduce){.lb-song.on .ic:first-child{animation:none}}
 /*D11END*/
 /* Reiterfokus: eine gemeinsame Anzeige gleitet zwischen den aktiven Reitern */
-.tabs .tab-indicator{position:absolute;z-index:1;left:0;top:0;width:20%;height:4px;display:flex;justify-content:center;pointer-events:none;transform:translateX(var(--tab-shift,0%));transition:transform .32s var(--out)}
+.tabs .tab-indicator{position:absolute;z-index:1;left:6px;top:0;width:calc((100% - 12px) / 5);height:4px;display:flex;justify-content:center;pointer-events:none;transform:translateX(var(--tab-shift,0%));transition:transform .32s var(--out)}
 .tabs .tab-indicator::after{content:"";width:26px;height:3px;border-radius:0 0 4px 4px;background:var(--gold)}
 .tabs button.on::before{display:none}
 .seg{position:relative;isolation:isolate}
@@ -1170,6 +1170,20 @@ em{border-color:var(--vio-35)}
 .seg button.on{background:transparent;box-shadow:none}
 .seg-indicator{position:absolute;z-index:0;left:0;top:4px;bottom:4px;width:0;border-radius:7px;background:var(--glass-2);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none;transition:transform .28s var(--out),width .28s var(--out)}
 @media (prefers-reduced-motion:reduce){.tabs .tab-indicator,.seg-indicator{transition:none}}
+.shopc{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font:inherit;color:var(--tx);cursor:pointer;padding:14px;border-radius:16px;border:1px solid var(--gold);background:var(--s1);transition:transform .5s var(--spring)}
+.shopc:active{transform:scale(.97);transition-duration:.08s}
+.shopc:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.shopc-b{flex:none;width:56px;height:56px;display:grid;place-items:center}
+.shopc-b svg{width:100%;height:100%}
+.shopc-b.none{opacity:.45}
+.shopc-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.shopc-t b{font-size:18px}
+.shopc small,.shopc-sub{font-size:12px;color:var(--mut)}
+.shopc-bar{height:4px;margin-top:6px;border-radius:2px;background:var(--line);overflow:hidden}
+.shopc-bar i{display:block;height:100%;background:var(--gold)}
+.shopc-n{flex:none;display:flex;flex-direction:column;align-items:flex-end}
+.shopc-n b{font-size:26px;font-variant-numeric:tabular-nums;color:var(--gold)}
+@media (prefers-reduced-motion:reduce){.shopc{transition:none}.shopc:active{transform:none}}
 /* Bewegungsfeinschliff: schnellere Übergänge, kein Podium aus dem Nichts */
 #view.anim .pod-step{animation-duration:.3s}
 @keyframes podgrow{from{transform:scaleY(.9);opacity:.72}to{transform:scaleY(1);opacity:1}}

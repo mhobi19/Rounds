@@ -985,6 +985,7 @@
       state.today = Logic.usageToday(res[4].data || [], state.uid, day);
       state.ranks = {};
       if (res[5].error) { logError('Ränge laden', res[5].error); } else { (res[5].data || []).forEach(function (x) { state.ranks[x.user_id] = x.rank_id; }); }
+      if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       state.now = now;
       render(!!soft);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
@@ -1251,6 +1252,7 @@
   /* ---------- Credits und Ränge ---------- */
   function applyCredit(data) {
     state.credit = data;
+    state.creditUid = state.uid;
     state.creditErr = null;
     if (state.uid) {
       if (data && data.equipped) state.ranks[state.uid] = data.equipped; else delete state.ranks[state.uid];

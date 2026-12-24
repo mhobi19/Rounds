@@ -255,11 +255,28 @@
 
   var RANK_MODES = [{ value: 'board', label: 'Rangliste' }, { value: 'stats', label: 'Statistik' }];
 
+  function shopCard(state) {
+    var c = state.credit && state.creditUid === state.uid ? state.credit : null;
+    var mine = state.ranks ? Logic.rankInfo(state.ranks[state.uid]) : null;
+    var next = c ? Logic.nextRank(c.owned) : null;
+    var price = 0;
+    if (next) (c.items || []).forEach(function (i) { if (i.id === next.id) price = Number(i.price) || 0; });
+    var bal = c ? Number(c.balance) || 0 : 0;
+    var pct = price ? Math.max(0, Math.min(100, Math.round(bal / price * 100))) : 0;
+    var badge = mine || next || Logic.RANKS[0];
+    var sub = !c ? 'Ränge kaufen und tragen' : !next ? 'Alle Ränge gekauft' : bal >= price ? next.name + ' jetzt kaufbar' : 'Noch ' + Logic.money(price - bal) + ' bis ' + next.name;
+    return '<button type="button" class="shopc" data-action="gsheet" data-kind="shop">' +
+      '<span class="shopc-b' + (mine ? '' : ' none') + '">' + rankSvg(badge.id, true) + '</span>' +
+      '<span class="shopc-t"><small>Rang-Shop</small><b>' + esc(mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
+      (price ? '<span class="shopc-bar"><i style="width:' + pct + '%"></i></span>' : '') + '</span>' +
+      (c ? '<span class="shopc-n"><b>' + Logic.money(bal) + '</b><small>Credits</small></span>' : '') +
+      '</button>';
+  }
+
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state) +
-      '<div class="rs-launches"><button type="button" class="rs-launch" data-action="gsheet" data-kind="shop">Credits &amp; Ränge <span aria-hidden="true">↗</span></button></div>';
+    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + shopCard(state) + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
