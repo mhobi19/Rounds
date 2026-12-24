@@ -7,13 +7,13 @@
     { title: 'Willkommen bei Rounds', text: 'Kurze Runde durch die App. Sie dauert etwa eine Minute.' },
     { target: '.tabs .plus', tab: 'rank', tap: true, title: 'Getränk loggen', text: 'Tippe auf das Plus.' },
     { practice: true, title: 'Übungsgetränk', text: 'Wähle ein Getränk und speichere. Das ist nur zur Übung und zählt nicht.' },
-    { title: 'So läuft es in echt', text: 'Du wählst Sorte und Größe und machst ein Foto. Ohne Foto zählt nichts. Ein Song und der Standort sind freiwillig. Unter dem Plus gibt es auch die Zähler.' },
-    { target: '.tabs [data-tab="rank"]', tab: 'rank', title: 'Rangliste', text: 'Punkte deiner Gruppe für heute, die Woche, den Monat oder insgesamt. Oben wechselst du zur Statistik.' },
+    { title: 'So läuft es in echt', text: 'Wähle die Art und mach ein Foto, erst dann erscheint Speichern. Größe, Sorte, Song und Standort stehen unter Mehr. Unter dem Plus gibt es auch die Zähler.' },
+    { target: '.tabs [data-tab="rank"]', tab: 'rank', title: 'Rangliste', text: 'Punkte deiner Gruppe. Im Auswahlfeld stellst du den Zeitraum ein, daneben öffnest du die Statistik.' },
     { target: '.shopc', tab: 'rank', title: 'Rang-Shop', text: 'Für Punkte und gewonnene Abende bekommst du Credits. Damit kaufst du Ränge, die an deinem Namen stehen.' },
     { target: '.tabs [data-tab="feed"]', tab: 'feed', title: 'Verlauf', text: 'Alle Getränke mit Foto. Hier findest du auch die Galerie und die Night Memories.' },
     { target: '.tabs [data-tab="map"]', tab: 'map', title: 'Karte', text: 'Zeigt, wo getrunken wurde, sofern der Standort geteilt ist.' },
     { target: '.chat-btn', title: 'Chat', text: 'Nachrichten an deine Gruppe.' },
-    { target: '.tabs [data-tab="group"]', tab: 'group', title: 'Gruppe', text: 'Einladungscode, Mitglieder, Limits und dein Profil.' },
+    { target: '.tabs [data-tab="group"]', tab: 'group', title: 'Gruppe', text: 'Einladungscode, Mitglieder, Limits und dein Profil. Weitere Gruppen findest du oben beim Gruppennamen.' },
     { target: '[data-kind="help"]', tab: 'group', title: 'Nochmal ansehen', text: 'Unter Erklärungen kannst du diese Einführung jederzeit neu starten.' }
   ];
 

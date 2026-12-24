@@ -936,7 +936,7 @@
     sel.disabled = false;
     sel.innerHTML = state.groups.map(function (g) {
       return '<option value="' + Logic.esc(g.id) + '"' + (state.group && g.id === state.group.id ? ' selected' : '') + '>' + Logic.esc(g.name) + '</option>';
-    }).join('');
+    }).join('') + '<option value="__new">Gruppe beitreten oder erstellen…</option>';
   }
 
   async function setGroup(id) {
@@ -957,6 +957,50 @@
   }
 
   /* ---------- Daten laden ---------- */
+  /* ---------- Nutzungsstatistik, nur mit Zustimmung ---------- */
+  var USAGE_KEY = 'rounds_usage_';
+
+  async function initUsage() {
+    var uid = state.uid;
+    state.usage = null; state.isOwner = false; state.admin = null;
+    var r = await sb.rpc('is_app_owner');
+    if (r.error) { logError('Admin-Prüfung', r.error); state.usageAsked = null; return; }
+    if (uid !== state.uid) return;
+    state.isOwner = r.data === true;
+    var saved = null;
+    try { saved = localStorage.getItem(USAGE_KEY + uid); } catch (e) { logError('Nutzungs-Einstellung lesen', e); }
+    state.usage = saved === 'on' || saved === 'off' ? saved : 'ask';
+    trackOpen();
+    render(true);
+  }
+
+  function trackOpen() {
+    if (state.usage !== 'on' || state.offline || !state.session) return;
+    var installed = false;
+    try { installed = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; }
+    catch (e) { logError('Installations-Erkennung', e); }
+    sb.rpc('track_open', { p_installed: installed }).then(function (r) { if (r.error) logError('Nutzung speichern', r.error); });
+  }
+
+  async function setUsage(value) {
+    if (value === 'off') {
+      var r = await sb.rpc('forget_usage');
+      if (r.error) { logError('Nutzung löschen', r.error); toast(humanError(r.error), 'bad'); render(true); return; }
+    }
+    state.usage = value;
+    try { localStorage.setItem(USAGE_KEY + state.uid, value); } catch (e) { logError('Nutzungs-Einstellung speichern', e); }
+    trackOpen();
+    render(true);
+    toast('Gespeichert.', 'good');
+  }
+
+  async function loadAdmin() {
+    var r = await sb.rpc('admin_stats');
+    if (r.error) { logError('Admin-Zahlen', r.error); state.adminErr = humanError(r.error); }
+    else { state.admin = r.data; state.adminErr = null; }
+    refreshGroupSheet();
+  }
+
   async function refreshGroupData(soft) {
     if (state.offline) return;
     if (!state.group) { render(false); return; }
@@ -986,6 +1030,7 @@
       state.today = Logic.usageToday(res[4].data || [], state.uid, day);
       state.ranks = {};
       if (res[5].error) { logError('Ränge laden', res[5].error); } else { (res[5].data || []).forEach(function (x) { state.ranks[x.user_id] = x.rank_id; }); }
+      if (state.usageAsked !== state.uid) { state.usageAsked = state.uid; initUsage().catch(function (e) { logError('Nutzung laden', e); }); }
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       state.now = now;
       render(!!soft);
@@ -1291,6 +1336,7 @@
 
   function openGroupSheet(kind) {
     if (!state.group) return;
+    if (kind === 'admin') { state.admin = null; state.adminErr = null; loadAdmin(); }
     if (kind === 'shop') { state.credit = null; state.creditErr = null; loadCredit(); }
     var html = Views.groupSheetView(kind, state);
     if (!html) return;
@@ -1723,6 +1769,7 @@
     if (state.log !== ls) return;
     ls.geo = geo;
     var el = $('log-geo'); if (el) el.innerHTML = Views.geoLine(geo);
+    var sum = $('log-more-sum'); if (sum) sum.textContent = Views.moreLabel(ls);
   }
 
   async function startGeo() {
@@ -3377,6 +3424,9 @@
     },
     'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
+    'usage-yes': function () { return setUsage('on'); },
+    'usage-no': function () { return setUsage('off'); },
+    'admin-reload': function () { state.admin = null; state.adminErr = null; refreshGroupSheet(); loadAdmin(); },
     'tutorial-start': function () {
       closeSheet();
       state.rankMode = 'board';
@@ -3861,6 +3911,7 @@
       else setSongClip(c.start + d, c.len, true);
     });
     document.addEventListener('visibilitychange', function () { if (document.hidden && snd.playing) pauseSong(); });
+    document.addEventListener('toggle', function (e) { if (e.target.id === 'log-more' && state.log) state.log.moreOpen = e.target.open; }, true);
     /* Kein Zoomen: Pinch-Geste sperren, Doppeltippen fängt den Zoom ab, zählt aber weiter als zwei Klicks */
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) {
       document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false });
@@ -3885,9 +3936,15 @@
     });
     setInterval(function () { if (!document.hidden) checkUnread().catch(function (e) { logError('Chat: ungelesen', e); }); }, UNREAD_POLL_MS);
     document.addEventListener('change', function (e) {
-      if (e.target.id === 'group-select') { setGroup(e.target.value); return; }
+      if (e.target.id === 'group-select') {
+        if (e.target.value === '__new') { renderGroupSelect(); openGroupSheet('groups'); return; }
+        setGroup(e.target.value); return;
+      }
+      if (e.target.id === 'usage-select') { setUsage(e.target.value); return; }
+      if (e.target.id === 'period-select') { state.period = e.target.value; loadBoard(); render(false); return; }
       if (e.target.id === 'geo-share') {
         if (state.log && state.log.geo) state.log.geo.share = e.target.checked;
+        if (state.log && $('log-more-sum')) $('log-more-sum').textContent = Views.moreLabel(state.log);
         return;
       }
       if (e.target.getAttribute && e.target.getAttribute('data-pref')) {
@@ -3920,6 +3977,7 @@
 
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.session && state.group && !state.log) refreshGroupData(true);
+      if (!document.hidden) trackOpen();
     });
 
     window.addEventListener('unhandledrejection', function (e) {

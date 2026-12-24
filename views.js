@@ -235,7 +235,7 @@
       '<div class="card-title">Dein Abend</div>' +
       '<div class="tonight-body">' + ring(t.points, lp) + '<div class="tonight-side">' + alc + cnt + '</div></div>' +
       urgencyNotes(t, lp, lg) +
-      '<div class="t-links"><button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' +
+      '<div class="t-links">' + (t.count > 0 || t.grams > 0 ? '<button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' : '') +
       (t.count > 0 ? '<button type="button" class="linkbtn" data-action="open-abend">' + icon('share') + 'Abend-Karte</button>' : '') + '</div>' +
     '</div>';
   }
@@ -273,10 +273,48 @@
       '</button>';
   }
 
+  function usageCard(state) {
+    if (state.usage !== 'ask') return '';
+    return '<div class="card usage-ask"><p>Darf Rounds speichern, wann du die App öffnest und ob sie installiert ist? Nur der Betreiber sieht das, 90 Tage lang. Freiwillig. <a href="datenschutz.html">Datenschutz</a></p>' +
+      '<div class="usage-row"><button type="button" class="btn" data-action="usage-yes">Ja</button><button type="button" class="btn" data-action="usage-no">Nein</button></div></div>';
+  }
+
+  function adminSheet(state) {
+    var a = state.admin;
+    if (!a) return gsheet('Admin-Dashboard', state.adminErr
+      ? '<p class="msg" role="alert">' + esc(state.adminErr) + '</p><button type="button" class="btn wide" data-action="admin-reload">Erneut laden</button>'
+      : '<p class="tiny muted">Wird geladen …</p>');
+    var day = function (iso) {
+      var d = new Date(iso);
+      return iso && !isNaN(d.getTime()) ? d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : 'keine Daten';
+    };
+    var big = function (n, label) { return '<div class="adm-n"><b>' + Logic.money(n) + '</b><small>' + label + '</small></div>'; };
+    var line = function (label, n) { return '<p class="gline"><span>' + label + '</span><b>' + Logic.money(n) + '</b></p>'; };
+    var people = (a.people || []).map(function (p) {
+      var seen = !!p.last_at;
+      return '<details class="fold"><summary>' + esc(p.name) + ' <small class="muted">' + (seen ? 'zuletzt ' + day(p.last_at) : 'keine Daten') + '</small></summary>' +
+        (seen ? line('Öffnungen, 30 Tage', p.opens) + line('Aktive Tage, 30 Tage', p.days) + '<p class="gline"><span>Als App installiert</span><b>' + (p.installed ? 'ja' : 'nicht gesehen') + '</b></p>' : '') +
+        line('Getränke', p.drinks) + line('Gekaufte Ränge', p.ranks) + '<p class="gline"><span>Angemeldet seit</span><b>' + day(p.joined) + '</b></p></details>';
+    }).join('');
+    return gsheet('Admin-Dashboard',
+      '<div class="adm-top">' + big(a.users, 'Konten') + big(a.active_7d, 'aktiv, 7 Tage') + big(a.drinks_7d, 'Getränke, 7 Tage') + '</div>' +
+      '<details class="fold"><summary>Weitere Zahlen</summary>' + line('Neue Konten, 7 Tage', a.new_7d) + line('Getränke gesamt', a.drinks) + line('Rang-Käufe', a.purchases) +
+        line('Ausgegebene Credits', a.spent) + line('Als App installiert', a.installed) + '</details>' +
+      '<h3>Personen</h3>' + people +
+      '<p class="tiny muted">Öffnungen und Installation gibt es nur von Leuten, die zugestimmt haben.</p>');
+  }
+
+  function periodRow(state, mode) {
+    return '<div class="prow"><select id="period-select" aria-label="Zeitraum">' + PERIODS.map(function (p) {
+      return '<option value="' + p.value + '"' + (p.value === state.period ? ' selected' : '') + '>' + p.label + '</option>';
+    }).join('') + '</select><button type="button" class="linkbtn" data-action="rankmode" data-mode="' + (mode === 'stats' ? 'board' : 'stats') + '">' +
+      (mode === 'stats' ? 'Zur Rangliste' : 'Statistik') + '</button></div>';
+  }
+
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'board') + shopCard(state) + seg('period', 'period', PERIODS, state.period) + wrappedBanner(state) + tonightCard(state);
+    var html = '<div class="stack">' + usageCard(state) + shopCard(state) + periodRow(state, 'board') + wrappedBanner(state) + tonightCard(state);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -343,7 +381,7 @@
   }
 
   function statsView(state) {
-    var head = '<div class="stack">' + seg('rankmode', 'mode', RANK_MODES, 'stats') + seg('period', 'period', PERIODS, state.period) + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
+    var head = '<div class="stack">' + periodRow(state, 'stats') + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
     if (state.statsError) return head + '<div class="empty">' + esc(state.statsError) + '<br><button class="btn" data-action="reload-stats">Erneut laden</button></div></div>';
     if (!state.statsDrinks) return head + '<div class="empty">Lade Statistik…</div></div>';
     var st = Logic.computeStats(state.statsDrinks, state.uid, state.period, state.now || new Date(), (state.members || []).length || 1);
@@ -700,8 +738,8 @@
         : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
       grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
+      (state.isOwner ? grow('admin', 'sliders', 'Admin-Dashboard', 'Nutzung der App') : '') +
       grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
-      grow('groups', 'plus', 'Weitere Gruppen', 'Beitreten oder erstellen') +
     '</div>';
 
     return '' +
@@ -827,6 +865,7 @@
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
+            (state.usage ? '<label>Nutzung erfassen<select id="usage-select"><option value="on"' + (state.usage === 'on' ? ' selected' : '') + '>An</option><option value="off"' + (state.usage === 'on' ? '' : ' selected') + '>Aus</option></select></label>' : '') +
             '<label>Standort<select data-pref="geo">' + (prefs.geo === 'ask' ? '<option value="ask" selected disabled>Noch nicht entschieden</option>' : '') + '<option value="auto"' + (prefs.geo === 'auto' ? ' selected' : '') + '>An, pro Getränk abwählbar</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
@@ -837,6 +876,8 @@
           '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
           '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></section>');
     }
+
+    if (kind === 'admin') return state.isOwner ? adminSheet(state) : '';
 
     if (kind === 'help') {
       var canInstall = state.installMode && state.installMode !== 'none';
@@ -1121,6 +1162,11 @@
       '<div class="wr-stage" id="wr-stage">' + pages[i].html + '</div></div>';
   }
 
+  function moreLabel(ls) {
+    var shared = ls.geo && ls.geo.status === 'ok' && ls.geo.share !== false;
+    return 'Mehr' + (ls.custom ? '' : ' · ' + Logic.describeSize(Number(ls.sizeMl))) + (shared ? ' · Standort wird geteilt' : '');
+  }
+
   function logSheetView(ls, ctx) {
     var cat = currentCategory(ls);
     var catButtons = '<div class="cats" role="group" aria-label="Art des Getränks">' + Logic.CATEGORIES.map(function (c) {
@@ -1160,6 +1206,9 @@
       }).join('') + '</div>';
     }
 
+    var ask = ls.geo && ls.geo.status === 'ask';
+    var geoBox = '<div class="geo" id="log-geo">' + geoLine(ls.geo) + '</div>';
+
     return '' +
       '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
         '<header class="sheet-head"><h2>Getränk loggen</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
@@ -1167,11 +1216,15 @@
           modeChips('drink') +
           quick +
           catButtons +
-          body +
+          (ls.custom ? body : '') +
           '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +
           '<div id="log-photo">' + logPhoto(ls) + '</div>' +
-          '<div id="log-song">' + logSong(ls) + '</div>' +
-          '<div class="geo" id="log-geo">' + geoLine(ls.geo) + '</div>' +
+          (ask ? geoBox : '') +
+          '<details class="fold more" id="log-more"' + (ls.moreOpen ? ' open' : '') + '><summary id="log-more-sum">' + esc(moreLabel(ls)) + '</summary>' +
+            (ls.custom ? '' : body) +
+            '<div id="log-song">' + logSong(ls) + '</div>' +
+            (ask ? '' : geoBox) +
+          '</details>' +
           '<p class="msg" id="log-msg" role="alert"></p>' +
         '</div>' +
         '<footer class="sheet-foot"><button id="log-save" class="btn primary wide" data-action="save-drink"' + (logSaveDisabled(ls) ? ' disabled' : '') + '>' + (ls.saving ? 'Speichere…' : 'Speichern') + '</button></footer>' +
@@ -1266,6 +1319,7 @@
     mapPopup: mapPopup,
     groupView: groupView,
     groupSheetView: groupSheetView,
+    moreLabel: moreLabel,
     logSheetView: logSheetView,
     logSong: logSong,
     songResults: songResults,
