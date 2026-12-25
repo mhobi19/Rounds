@@ -8,7 +8,7 @@
     hoodie: { title: 'TwoJeys „Icon Hoodie Anthracite“', text: '100 % Baumwolle, 130 €', url: 'https://twojeys.com/products/icon-washed-anthracite-hoodie' }
   };
   var W = 768, H = 1024, TW = 192, TH = 256;
-  var root = null, stop = null;
+  var root = null, stop = null, unbind = null;
 
   function el(tag, cls, parent, text) {
     var e = document.createElement(tag);
@@ -29,8 +29,72 @@
   function close() {
     if (!root) return;
     if (stop) stop();
+    stop = null;
+    if (unbind) unbind();
+    unbind = null;
     root.remove();
-    root = null; stop = null;
+    root = null;
+  }
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  /* Höhenlinien aus Rauschen (Marching Squares), zur Mitte hin ausgeblendet. */
+  function contours() {
+    var COLS = 72, ROWS = 72, STEP = 1000 / COLS;
+    function rnd(x, y) { var v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); }
+    function noise(x, y) {
+      var ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+      fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+      var a = rnd(ix, iy) + (rnd(ix + 1, iy) - rnd(ix, iy)) * fx;
+      var b = rnd(ix, iy + 1) + (rnd(ix + 1, iy + 1) - rnd(ix, iy + 1)) * fx;
+      return a + (b - a) * fy;
+    }
+    var v = [], d = '', x, y;
+    for (y = 0; y <= ROWS; y++) {
+      v.push([]);
+      for (x = 0; x <= COLS; x++) v[y].push(noise(x / 16, y / 16) * 0.75 + noise(x / 6 + 9, y / 6 + 4) * 0.25);
+    }
+    function cut(a, b, level) { return (level - a) / (b - a); }
+    for (var level = 0.2; level < 0.82; level += 0.06) {
+      for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) {
+        var a = v[y][x], b = v[y][x + 1], c = v[y + 1][x + 1], e = v[y + 1][x], p = [];
+        if ((a < level) !== (b < level)) p.push([x + cut(a, b, level), y]);
+        if ((b < level) !== (c < level)) p.push([x + 1, y + cut(b, c, level)]);
+        if ((e < level) !== (c < level)) p.push([x + cut(e, c, level), y + 1]);
+        if ((a < level) !== (e < level)) p.push([x, y + cut(a, e, level)]);
+        for (var i = 0; i + 1 < p.length; i += 2) {
+          d += 'M' + (p[i][0] * STEP).toFixed(1) + ' ' + (p[i][1] * STEP).toFixed(1) + 'L' + (p[i + 1][0] * STEP).toFixed(1) + ' ' + (p[i + 1][1] * STEP).toFixed(1);
+        }
+      }
+    }
+    return d;
+  }
+
+  var LETTERS = 'M0 300V0H95L180 140L265 0H360V300H270V140L205 245H155L90 140V300Z' +
+    'M370 300L480 0H570L680 300H585L565 240H485L465 300ZM525 110L503 185H547Z' +
+    'M690 0H800L845 85L890 0H1000L905 150L1000 300H890L845 215L800 300H690L785 150Z';
+
+  function wordmark(parent, cls) {
+    var s = svg('svg', { 'class': cls, viewBox: '0 0 1000 300', 'aria-hidden': 'true' }, parent);
+    svg('path', { d: LETTERS, 'fill-rule': 'evenodd' }, s);
+    return s;
+  }
+
+  /* Pixelschrift für den Ladebildschirm. */
+  function pixels(parent) {
+    var s = svg('svg', { 'class': 'dev-pix', viewBox: '0 0 17 5', 'aria-hidden': 'true' }, parent);
+    [['10001', '11011', '10101', '10001', '10001'], ['01110', '10001', '11111', '10001', '10001'], ['10001', '01010', '00100', '01010', '10001']].forEach(function (rows, n) {
+      var g = svg('g', { style: 'animation-delay:' + (n * 90) + 'ms' }, s);
+      rows.forEach(function (row, y) {
+        for (var x = 0; x < 5; x++) if (row[x] === '1') svg('rect', { x: n * 6 + x, y: y, width: 0.92, height: 0.92 }, g);
+      });
+    });
   }
 
   function open(sb, log) {
@@ -40,39 +104,127 @@
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Über den Entwickler');
     var me = root;
-    var arm = el('div', 'dev-arm', root);
-    var word = el('div', 'dev-word', root, 'MAX');
+
+    el('div', 'dev-steps', root);
+    var topo = svg('svg', { 'class': 'dev-topo', viewBox: '0 0 1000 1000', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' }, root);
+    svg('path', { d: contours() }, topo);
+    var armTop = el('div', 'dev-arm top', root);
+    var armLow = el('div', 'dev-arm low', root);
+    var word = el('div', 'dev-word', root);
+    wordmark(word, 'dev-solid');
+    el('i', 'dev-glass g1', word);
+    el('i', 'dev-glass g2', word);
     var stage = el('div', 'dev-stage', root);
     var canvas = el('canvas', '', stage);
     canvas.width = W; canvas.height = H;
+    var lines = svg('svg', { 'class': 'dev-lines', 'aria-hidden': 'true' }, root);
+
+    /* Teile: Ankerpunkt im Foto (0 bis 1) und Karte, die davon ausgeht. */
+    var parts = [
+      { key: 'brille', ax: 0.41, ay: 0.29, label: 'Brille', brand: 'Alimoré', name: 'Luca, Crystal Blue', price: '49,95 €' },
+      { key: 'hoodie', ax: 0.66, ay: 0.66, label: 'Hoodie', brand: 'TwoJeys', name: 'Icon Hoodie Anthracite', price: '130 €' }
+    ];
+    parts.forEach(function (p) {
+      p.card = el('a', 'dev-item', root);
+      p.card.href = INFO[p.key].url; p.card.target = '_blank'; p.card.rel = 'noopener noreferrer';
+      el('small', '', p.card, p.label);
+      el('b', '', p.card, p.brand);
+      el('span', '', p.card, p.name);
+      var foot = el('em', '', p.card, p.price);
+      el('u', '', foot, 'Zum Shop');
+      p.path = svg('path', {}, lines);
+      p.dot = svg('circle', { r: 5 }, lines);
+    });
+
+    var bio = el('div', 'dev-bio', root);
+    el('h2', '', bio, 'Ich bin Max.');
+    el('p', '', bio, TEXT.replace('Ich bin Max, ', ''));
+    var hint = el('div', 'dev-hint', root, 'Wisch über mich');
     var x = el('button', 'dev-x', root, '×');
     x.type = 'button';
     x.setAttribute('aria-label', 'Schließen');
     x.addEventListener('click', close);
-    var card = el('div', 'dev-card', root);
     var load = el('div', 'dev-load', root);
     for (var i = 0; i < 10; i++) el('i', '', load);
-    show(null);
+    pixels(load);
 
-    function show(key) {
-      var d = key ? INFO[key] : { title: 'Wisch über mich', text: 'Oder tippe auf Brille, Gesicht oder Hoodie.' };
-      card.textContent = '';
-      el('h2', '', card, d.title);
-      el('p', '', card, d.text);
-      if (d.url) {
-        var a = el('a', '', card, 'Zum Shop');
-        a.href = d.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    function box(e, left, top, width, height) {
+      e.style.left = Math.round(left) + 'px'; e.style.top = Math.round(top) + 'px';
+      if (width) e.style.width = Math.round(width) + 'px';
+      if (height) e.style.height = Math.round(height) + 'px';
+    }
+
+    function layout() {
+      var vw = me.clientWidth, vh = me.clientHeight;
+      var portrait = vw < vh * 0.95;
+      me.classList.toggle('wide', !portrait);
+      var safeTop = parseFloat(getComputedStyle(x).top) - 10;
+      var safeLow = parseFloat(getComputedStyle(me).paddingBottom) || 0;
+      var fw, fh, fx, fy, ww, wy, cw, bw;
+      if (portrait) {
+        ww = vw - 20; wy = safeTop + 66;
+        fy = wy - 12;
+        fw = Math.min(vw * 1.12, (vh - fy) * 0.75); fh = fw / 0.75; fx = (vw - fw) / 2;
+        cw = (vw - 34) / 2; bw = vw - 32;
+      } else {
+        fh = vh * 0.98; fw = fh * 0.75; fx = (vw - fw) / 2; fy = vh - fh;
+        ww = Math.min(vw * 0.82, vh * 1.8); wy = vh * 0.14;
+        cw = Math.max(170, Math.min(250, fx - 24));
+        bw = Math.max(240, Math.min(360, fx + fw * 0.16));
       }
+      box(stage, fx, fy, fw, fh);
+      box(word, (vw - ww) / 2, wy, ww, ww * 0.3);
+      bio.style.width = bw + 'px';
+      parts.forEach(function (p) { p.card.style.width = cw + 'px'; });
+      var bioTop = vh - bio.offsetHeight - safeLow - (portrait ? 14 : 24);
+      box(bio, portrait ? 16 : 32, bioTop);
+      var rowH = Math.max(parts[0].card.offsetHeight, parts[1].card.offsetHeight);
+      lines.setAttribute('viewBox', '0 0 ' + vw + ' ' + vh);
+      parts.forEach(function (p, n) {
+        var ax = fx + fw * p.ax, ay = fy + fh * p.ay, left, top, d;
+        if (portrait) {
+          left = n ? vw - cw - 12 : 12; top = bioTop - rowH - 12;
+          ay = Math.min(ay, top - 18);
+          var turn = n ? Math.max(ax + 20, left + cw * 0.6) : 28;
+          d = 'M' + ax + ' ' + ay + 'H' + turn + 'V' + top;
+        } else {
+          left = n ? Math.min(vw - cw - 24, fx + fw * 0.88) : Math.max(24, fx + fw * 0.12 - cw);
+          top = n ? fy + fh * 0.6 : Math.max(safeTop + 64, fy + fh * 0.2);
+          var edge = n ? left : left + cw, mid = top + p.card.offsetHeight / 2;
+          d = 'M' + ax + ' ' + ay + 'L' + ((ax + edge) / 2) + ' ' + mid + 'H' + edge;
+        }
+        box(p.card, left, top);
+        p.card.style.height = portrait ? rowH + 'px' : '';
+        p.path.setAttribute('d', d);
+        p.dot.setAttribute('cx', ax); p.dot.setAttribute('cy', ay);
+      });
+    }
+    layout();
+    window.addEventListener('resize', layout);
+    unbind = function () { window.removeEventListener('resize', layout); };
+
+    function drift(e) {
+      if (reduced) return;
+      var dx = e ? (e.clientX / window.innerWidth) * 2 - 1 : 0;
+      var dy = e ? (e.clientY / window.innerHeight) * 2 - 1 : 0;
+      [[topo, 8], [armTop, 26], [armLow, 26], [word, 14]].forEach(function (l) {
+        l[0].style.translate = (-dx * l[1]) + 'px ' + (-dy * l[1] * 0.7) + 'px';
+      });
     }
 
-    function tag(label, key, left, top) {
-      var b = el('button', 'dev-tag', stage, label);
-      b.type = 'button';
-      b.style.cssText = 'position:absolute;left:' + left + '%;top:' + top + '%';
-      b.addEventListener('click', function () { show(key); });
+    /* Schriftzug kommt in sechs verschobenen Streifen herein. */
+    function glitch() {
+      if (reduced || !word.animate) return;
+      var solid = word.firstChild;
+      solid.animate([{ opacity: 0 }, { opacity: 0, offset: 0.99 }, { opacity: 1 }], { duration: 520 });
+      [-110, 80, -60, 130, -90, 50].forEach(function (shift, n) {
+        var slice = wordmark(word, 'dev-slice');
+        slice.style.clipPath = 'inset(' + (n * 100 / 6) + '% 0 ' + (100 - (n + 1) * 100 / 6) + '% 0)';
+        slice.animate([{ translate: shift + 'px 0', opacity: 0 }, { translate: (-shift / 4) + 'px 0', opacity: 1, offset: 0.6 }, { translate: '0 0', opacity: 1 }],
+          { duration: 440, delay: 60, easing: 'steps(5)', fill: 'both' });
+        setTimeout(function () { slice.remove(); }, 540);
+      });
     }
-    tag('Brille', 'brille', 16, 30);
-    tag('Hoodie', 'hoodie', 66, 60);
 
     function photo(name) {
       return sb.storage.from('entwickler').download(name).then(function (r) {
@@ -91,17 +243,24 @@
       if (root !== me) return;
       run(imgs[0], imgs[1]);
       load.classList.add('go');
-      setTimeout(function () { load.remove(); }, 400);
+      me.classList.add('ready');
+      layout();
+      glitch();
+      setTimeout(function () { load.remove(); }, 500);
     }).catch(function (e) {
       if (log) log('Entwickler-Fotos laden', e);
       if (root !== me) return;
       load.remove();
-      card.textContent = '';
-      el('h2', '', card, 'Fotos fehlen');
-      el('p', '', card, 'Grund: ' + ((e && e.message) || 'nicht gefunden') + '. Lade max-verdeckt.webp und max-offen.webp in den Supabase-Speicher „entwickler“.');
+      me.classList.add('ready');
+      hint.textContent = '';
+      bio.textContent = '';
+      el('h2', '', bio, 'Fotos fehlen');
+      el('p', '', bio, 'Grund: ' + ((e && e.message) || 'nicht gefunden') + '. Lade max-verdeckt.webp und max-offen.webp in den Supabase-Speicher „entwickler“.');
+      layout();
     });
 
     function run(under, over) {
+      var touched = false;
       var gl = canvas.getContext('webgl', { premultipliedAlpha: true });
       var trail = el('canvas'); trail.width = TW; trail.height = TH;
       var t = trail.getContext('2d');
@@ -122,8 +281,13 @@
           'void main(){ float raw = texture2D(m, v).r;' +
           'float tr = raw + (n(v * vec2(14., 18.) + time * .35) - .5) * .18 * step(.02, raw);' +
           'vec4 c = mix(texture2D(a, v), texture2D(b, v), smoothstep(.40, .47, tr));' +
-          'float line = smoothstep(.37, .42, tr) * (1. - smoothstep(.44, .49, tr));' +
-          'c.rgb = mix(c.rgb, vec3(.95, .74, .35) * c.a, line * .9); gl_FragColor = c; }']
+          'vec2 dx = vec2(.009, 0.), dy = vec2(0., .007);' +
+          'float edge = smoothstep(.012, .09, length(vec2(texture2D(m, v + dx).r - texture2D(m, v - dx).r, texture2D(m, v + dy).r - texture2D(m, v - dy).r)));' +
+          'float glow = edge * (1. - smoothstep(0., .22, abs(tr - .43)));' +
+          'float line = edge * smoothstep(.39, .43, tr) * (1. - smoothstep(.43, .47, tr));' +
+          'c.rgb = mix(c.rgb, vec3(.86, .16, .26) * c.a, glow * .85);' +
+          'c.rgb = mix(c.rgb, vec3(1., .88, .72) * c.a, line);' +
+          'c.rgb += vec3(.86, .16, .26) * glow * glow * .3 * c.a; gl_FragColor = c; }']
         ].forEach(function (src) {
           var shader = gl.createShader(src[0]);
           gl.shaderSource(shader, src[1]); gl.compileShader(shader);
@@ -195,29 +359,29 @@
         if (!raf) raf = requestAnimationFrame(frame);
       }
 
-      function drift(e) {
-        if (reduced) return;
-        var dx = e ? (e.clientX / window.innerWidth) * 2 - 1 : 0;
-        word.style.translate = (-dx * 14) + 'px 0';
-        arm.style.translate = (-dx * 24) + 'px 0';
-      }
-
-      me.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; last = null; if (e.target === canvas) paint(at(e)); });
+      me.addEventListener('pointerdown', function (e) { touched = true; down = true; last = null; if (e.target === canvas) paint(at(e)); });
       me.addEventListener('pointermove', function (e) {
         drift(e);
+        if (e.pointerType === 'mouse') touched = true;
         if (e.pointerType === 'mouse' || down) paint(at(e));
       });
-      me.addEventListener('pointerup', function (e) {
-        var tap = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10;
-        down = null; last = null;
-        if (e.pointerType !== 'mouse') drift(null);
-        if (tap && e.target === canvas) {
-          var p = at(e), key = hit(p.x, p.y);
-          if (key) show(key);
-        }
+      ['pointerup', 'pointercancel'].forEach(function (name) {
+        me.addEventListener(name, function (e) { down = false; last = null; if (e.pointerType !== 'mouse') drift(null); });
       });
-      me.addEventListener('pointercancel', function () { down = null; last = null; drift(null); });
-      stop = function () { if (raf) cancelAnimationFrame(raf); };
+      /* Einmal selbst über das Gesicht wischen, damit man den Effekt am Handy entdeckt. */
+      var demo = setTimeout(function () {
+        var begin = 0;
+        (function sweep(now) {
+          if (root !== me || touched) return;
+          begin = begin || now || 0;
+          var k = now ? (now - begin) / 900 : 0;
+          if (k < 1) {
+            if (now) paint({ x: .34 + .32 * k, y: .24 + .12 * k + .05 * Math.sin(k * 9) });
+            requestAnimationFrame(sweep);
+          }
+        })();
+      }, 1500);
+      stop = function () { clearTimeout(demo); if (raf) cancelAnimationFrame(raf); };
       draw();
     }
   }
