@@ -8,7 +8,7 @@
     hoodie: { title: 'TwoJeys „Icon Hoodie Anthracite“', text: '100 % Baumwolle, 130 €', url: 'https://twojeys.com/products/icon-washed-anthracite-hoodie' }
   };
   var W = 768, H = 1024, TW = 192, TH = 256;
-  var root = null, stop = null, unbind = null;
+  var root = null, stop = null, unbind = null, turnKeys = null;
 
   function el(tag, cls, parent, text) {
     var e = document.createElement(tag);
@@ -32,6 +32,8 @@
     stop = null;
     if (unbind) unbind();
     unbind = null;
+    if (turnKeys) document.removeEventListener('keydown', turnKeys);
+    turnKeys = null;
     root.remove();
     root = null;
   }
@@ -144,6 +146,83 @@
     x.type = 'button';
     x.setAttribute('aria-label', 'Schließen');
     x.addEventListener('click', close);
+    /* Drehansicht: 36 Winkel in einer Datei (6 x 6), wird erst beim ersten Tippen geladen. */
+    var turn = el('canvas', 'dev-turn', root);
+    turn.width = 540; turn.height = 750;
+    turn.setAttribute('role', 'img');
+    turn.setAttribute('aria-label', 'Max von allen Seiten, mit den Pfeiltasten drehen');
+    var turnBtn = el('button', 'dev-turnbtn', root, 'Drehen');
+    turnBtn.type = 'button';
+    turnBtn.setAttribute('aria-pressed', 'false');
+    var sheet = null, loading = false, turning = false, angle = 0, grab = null, spin = 0;
+
+    function drawTurn() {
+      var n = ((Math.round(angle) % 36) + 36) % 36;
+      var g = turn.getContext('2d');
+      g.clearRect(0, 0, 540, 750);
+      if (sheet) g.drawImage(sheet, (n % 6) * 540, Math.floor(n / 6) * 750, 540, 750, 0, 0, 540, 750);
+    }
+    function stopSpin() { if (spin) cancelAnimationFrame(spin); spin = 0; }
+    function autoSpin() {
+      if (reduced) return;
+      var from = 0;
+      spin = requestAnimationFrame(function step(now) {
+        from = from || now;
+        var k = Math.min(1, (now - from) / 2200);
+        angle = 36 * (1 - Math.pow(1 - k, 3));
+        drawTurn();
+        spin = k < 1 && root === me && turning ? requestAnimationFrame(step) : 0;
+      });
+    }
+    function setTurning(on) {
+      turning = on;
+      me.classList.toggle('turning', on);
+      turnBtn.textContent = on ? 'Zurück' : 'Drehen';
+      turnBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      hint.textContent = on ? 'Zieh zum Drehen' : 'Wisch über mich';
+      stopSpin();
+      angle = 0;
+      if (on) { drawTurn(); autoSpin(); }
+    }
+    turnBtn.addEventListener('click', function () {
+      if (turning) return setTurning(false);
+      if (sheet) return setTurning(true);
+      if (loading) return;
+      loading = true;
+      turnBtn.textContent = 'Lädt';
+      photo('dreh.webp').then(function (img) {
+        loading = false;
+        if (root !== me) return;
+        sheet = img;
+        setTurning(true);
+      }).catch(function (e) {
+        loading = false;
+        if (log) log('Drehansicht laden', e);
+        if (root !== me) return;
+        turnBtn.textContent = 'Drehen';
+        hint.textContent = 'dreh.webp fehlt: ' + ((e && e.message) || 'nicht gefunden');
+      });
+    });
+    me.addEventListener('pointerdown', function (e) {
+      if (!turning || e.target.closest('button, a')) return;
+      stopSpin();
+      grab = { x: e.clientX, angle: angle };
+    });
+    me.addEventListener('pointermove', function (e) {
+      if (!turning || !grab) return;
+      angle = grab.angle - (e.clientX - grab.x) / Math.max(200, turn.clientWidth) * 40;
+      drawTurn();
+    });
+    ['pointerup', 'pointercancel'].forEach(function (name) { me.addEventListener(name, function () { grab = null; }); });
+    turnKeys = function (e) {
+      if (!turning || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      stopSpin();
+      angle += e.key === 'ArrowLeft' ? -1 : 1;
+      drawTurn();
+    };
+    document.addEventListener('keydown', turnKeys);
+
     var load = el('div', 'dev-load', root);
     for (var i = 0; i < 10; i++) el('i', '', load);
     pixels(load);
@@ -173,6 +252,7 @@
         bw = Math.max(240, Math.min(360, fx + fw * 0.16));
       }
       box(stage, fx, fy, fw, fh);
+      box(turn, (vw - fh * 0.72) / 2, fy, fh * 0.72, fh);
       box(word, (vw - ww) / 2, wy, ww, ww * 0.3);
       bio.style.width = bw + 'px';
       parts.forEach(function (p) { p.card.style.width = cw + 'px'; });
@@ -350,7 +430,7 @@
       }
 
       function paint(p) {
-        if (reduced) return;
+        if (reduced || me.classList.contains('turning')) return;
         var q = { x: p.x * TW, y: p.y * TH };
         var from = last && Math.hypot(q.x - last.x, q.y - last.y) < 70 ? last : q;
         var steps = Math.max(1, Math.ceil(Math.hypot(q.x - from.x, q.y - from.y) / 7));
