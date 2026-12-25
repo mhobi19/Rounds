@@ -761,6 +761,7 @@
         : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
       grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
+      grow('', 'user', 'Über den Entwickler', 'Wer hinter Rounds steckt', 'dev-open') +
       grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
     '</div>';
 
@@ -1202,6 +1203,10 @@
         }).join('') + '</div>'
       : '';
 
+    var shots = '<div class="label">Shots</div><div class="chips">' + [['vodka', 'Vodka'], ['whiskey', 'Whiskey'], ['mexikaner', 'Mexikaner']].map(function (s) {
+      return '<button type="button" class="chip' + (ls.presetKey === s[0] ? ' on' : '') + '" data-action="log-shot" data-key="' + s[0] + '">' + s[1] + '<small>4 cl</small></button>';
+    }).join('') + '</div>';
+
     var body;
     if (ls.custom) {
       body = '<div class="custom">' +
@@ -1235,6 +1240,7 @@
         '<div class="sheet-body">' +
           modeChips('drink') +
           quick +
+          shots +
           catButtons +
           (ls.custom ? body : '') +
           '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +

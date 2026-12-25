@@ -3512,6 +3512,15 @@
     },
     'log-category': function (t) { pickCategory(t.getAttribute('data-key')); },
     'log-preset': function (t) { pickPreset(t.getAttribute('data-key')); },
+    'log-shot': function (t) {
+      var ls = state.log;
+      if (!ls) return;
+      ls.category = 'spirituose'; ls.sizeMl = 40;
+      pickPreset(t.getAttribute('data-key'));
+    },
+    'dev-open': function () {
+      if (window.RoundsDev) window.RoundsDev.open(sb, logError);
+    },
     'log-size': function (t) { state.log.sizeMl = parseInt(t.getAttribute('data-ml'), 10); renderSheet(); },
     'log-recent': function (t) {
       var ls = state.log;
