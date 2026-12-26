@@ -3522,7 +3522,10 @@
     'reload-stats': function () { state.statsError = null; state.statsDrinks = null; render(true); loadStats(); },
     'flush-queue': function () { flushQueue(true); },
     'open-heimweg': function () { openHeimweg(); },
-    'toggle-streak': function () { return toggleStreak(); },
+    'toggle-streak': function (t) {
+      var sync = function () { t.checked = !!(state.group && state.group.streak_on); };
+      return toggleStreak().then(sync, function (err) { sync(); throw err; });
+    },
     'open-wrapped': function () { return openWrapped(false); },
     'open-wrapped-preview': function () { return openWrapped(true); },
     'wr-close': function () { closeWrapped(); },
@@ -4107,8 +4110,14 @@
         if (e.target.value === '__new') { renderGroupSelect(); openGroupSheet('groups'); return; }
         var gid = e.target.value; softSwap(function () { setGroup(gid); }); return;
       }
-      if (e.target.id === 'usage-select') { setUsage(e.target.value); return; }
-      if (e.target.id === 'health-select') { setHealth(e.target.value); return; }
+      if (e.target.id === 'usage-switch') {
+        var us = e.target;
+        setUsage(us.checked ? 'on' : 'off')
+          .catch(function (err) { logError('Nutzung ändern', err); toast(humanError(err), 'bad'); })
+          .then(function () { us.checked = state.usage === 'on'; });
+        return;
+      }
+      if (e.target.id === 'health-switch') { setHealth(e.target.checked ? 'on' : 'off'); return; }
       if (e.target.id === 'period-select') { state.period = e.target.value; loadBoard(); render(false); return; }
       if (e.target.id === 'geo-share') {
         if (state.log && state.log.geo) state.log.geo.share = e.target.checked;
@@ -4117,7 +4126,7 @@
       }
       if (e.target.getAttribute && e.target.getAttribute('data-pref')) {
         var k = e.target.getAttribute('data-pref');
-        state.prefs[k] = e.target.value;
+        state.prefs[k] = e.target.type === 'checkbox' ? e.target.getAttribute(e.target.checked ? 'data-on' : 'data-off') : e.target.value;
         savePrefs();
         toast('Gespeichert.', 'good');
         return;

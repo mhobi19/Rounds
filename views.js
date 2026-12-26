@@ -148,7 +148,7 @@
           (signup ? '<label>Name<input name="name" type="text" maxlength="24" autocomplete="nickname" placeholder="So sehen dich die anderen"></label>' : '') +
           '<label>E-Mail<input name="email" type="email" autocomplete="email" inputmode="email" placeholder="du@beispiel.de"></label>' +
           '<label>Passwort<input name="password" type="password" minlength="8" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" placeholder="mindestens 8 Zeichen"></label>' +
-          '<label class="check"><input type="checkbox" name="keep" checked><span>Angemeldet bleiben</span></label>' +
+          '<label class="check"><input type="checkbox" class="sw" role="switch" name="keep" checked><span>Angemeldet bleiben</span></label>' +
           (signup ? '<label class="check"><input type="checkbox" name="adult"><span>Ich bin mindestens 18 Jahre alt.</span></label>' : '') +
           '<button class="btn primary wide" type="submit">' + (signup ? 'Konto erstellen' : 'Anmelden') + '</button>' +
           '<p class="msg" id="auth-msg" role="alert"></p>' +
@@ -892,8 +892,8 @@
             '<button class="btn" type="submit">Limits speichern</button>' +
           '</form></section>' +
         '<section class="gsec"><h3>Streak-Bonus</h3>' +
-          '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Schnelle Folgegetränke zählen mehr, Details unter „Erklärungen“.</p>' +
-          '<button type="button" class="btn wide" data-action="toggle-streak">' + (streakOn ? 'Streak-Bonus ausschalten' : 'Streak-Bonus einschalten') + '</button></section>' +
+          '<label class="setting"><span>Streak-Bonus</span><input type="checkbox" class="sw" role="switch" data-action="toggle-streak"' + (streakOn ? ' checked' : '') + '></label>' +
+          '<p class="tiny muted">Schnelle Folgegetränke zählen mehr, Details unter „Erklärungen“.</p></section>' +
         '<section class="gsec"><h3>Einladung</h3>' +
           '<button class="btn wide" data-action="reset-code">Neuen Einladungscode erzeugen</button>' +
           '<p class="tiny muted">Der alte Code funktioniert danach nicht mehr.</p></section>' +
@@ -917,11 +917,12 @@
           '</form></section>' +
         '<section class="gsec"><h3>Dieses Gerät</h3>' +
             '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
-            '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
-            '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
-            (state.usage ? '<label>Nutzung erfassen<select id="usage-select"><option value="on"' + (state.usage === 'on' ? ' selected' : '') + '>An</option><option value="off"' + (state.usage === 'on' ? '' : ' selected') + '>Aus</option></select></label>' : '') +
-            (state.health ? '<label>Zähler für Kippe, Snus, Kotzen<select id="health-select"><option value="on"' + (state.health === 'on' ? ' selected' : '') + '>An</option><option value="off"' + (state.health === 'on' ? '' : ' selected') + '>Aus</option></select></label>' : '') +
-            '<label>Standort<select data-pref="geo">' + (prefs.geo === 'ask' ? '<option value="ask" selected disabled>Noch nicht entschieden</option>' : '') + '<option value="auto"' + (prefs.geo === 'auto' ? ' selected' : '') + '>An, pro Getränk abwählbar</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
+            sw('Ton beim Loggen', 'data-pref="sound" data-on="on" data-off="off"', prefs.sound !== 'off') +
+            sw('Songs bei Fotos abspielen', 'data-pref="songs" data-on="on" data-off="off"', prefs.songs !== 'off') +
+            (state.usage ? sw('Nutzung erfassen', 'id="usage-switch"', state.usage === 'on') : '') +
+            (state.health ? sw('Zähler für Kippe, Snus, Kotzen', 'id="health-switch"', state.health === 'on') : '') +
+            sw('Standort', 'data-pref="geo" data-on="auto" data-off="off"', prefs.geo === 'auto') +
+            '<p class="tiny muted">' + (prefs.geo === 'ask' ? 'Standort noch nicht entschieden. ' : '') + 'Ist er an, kannst du ihn pro Getränk abwählen.</p>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
         '</section>' +
@@ -1002,10 +1003,14 @@
     '</div>';
   }
 
+  function sw(label, attrs, on) {
+    return '<label class="setting"><span>' + label + '</span><input type="checkbox" class="sw" role="switch" ' + attrs + (on ? ' checked' : '') + '></label>';
+  }
+
   function geoLine(geo) {
     var s = geo && geo.status;
     if (s === 'ok') return '<span class="dot ok"></span>Standort erfasst' +
-      '<label class="check"><input id="geo-share" type="checkbox"' + (geo.share === false ? '' : ' checked') + '><span>Auf der Gruppenkarte zeigen</span></label>';
+      '<label class="check"><input id="geo-share" class="sw" role="switch" type="checkbox"' + (geo.share === false ? '' : ' checked') + '><span>Auf der Gruppenkarte zeigen</span></label>';
     if (s === 'ask') return '<span>Standort zu deinen Getränken speichern? Deine Gruppe sieht den Ort auf der Karte. Pro Getränk abwählbar. <a href="datenschutz.html">Datenschutz</a></span>' +
       '<span style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" data-action="geo-yes">Ja, speichern</button><button type="button" class="btn" data-action="geo-no">Nein</button></span>';
     if (s === 'pending') return '<span class="dot wait"></span>Standort wird ermittelt…';
