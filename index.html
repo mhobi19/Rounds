@@ -230,6 +230,19 @@ details.more form{margin-top:8px}
 .pop-more{font-size:12px;color:var(--mut)}
 
 /* ---------- Getränk loggen ---------- */
+.consent{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(3,3,10,.8);
+  padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+.consent[hidden]{display:none}
+.consent-card{width:100%;max-width:440px;max-height:100%;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:24px}
+.consent-body{padding:20px 20px 4px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.consent-card h2,.consent-card h3,.consent-card p{margin:0}
+.consent-body h2{font-size:24px;outline:none}
+.consent-q{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.consent-q h3{font-size:16px}
+.consent-q p{font-size:14px;line-height:1.45}
+.consent-q .usage-row .btn{flex:1}
+.consent-q .btn[aria-pressed="true"]{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);color:var(--gold)}
+.consent-foot{padding:12px 20px 20px}
 .sheet{position:fixed;inset:0;background:rgba(3,3,10,.66);z-index:40;display:flex;align-items:flex-end;justify-content:center}
 .sheet-card{width:100%;max-width:560px;max-height:94dvh;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-bottom:0;border-radius:24px 24px 0 0}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px 18px}
@@ -1662,6 +1675,7 @@ h1,h2,h3{text-wrap:balance}
 </section>
 
 <div id="sheet" class="sheet" hidden></div>
+<div id="consent" class="consent" hidden></div>
 <div id="wrapped" class="wrapped" hidden></div>
 
 <div id="camera" class="camera" hidden>

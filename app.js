@@ -236,6 +236,8 @@
 
   /* ---------- Anmeldung ---------- */
   function showAuth() {
+    hideConsent();
+    state.consentAsked = null;
     if (window.RoundsTutorial) window.RoundsTutorial.stop();
     $('screen-app').hidden = true;
     document.body.setAttribute('data-scene', 'auth');
@@ -466,6 +468,7 @@
     renderGroupSelect();
     await refreshPending();
     render(false);
+    askConsent();
   }
 
   async function leaveOffline() {
@@ -629,6 +632,7 @@
   }
 
   async function openCounters() {
+    if (state.health === 'off') { toast('Zähler sind aus. Einschalten unter Gruppe, Mein Profil & Gerät.'); return; }
     if (!state.group) { toast('Erst eine Gruppe erstellen oder beitreten.'); return; }
     var gid = state.group.id;
     closeSheet();
@@ -966,6 +970,85 @@
   /* ---------- Nutzungsstatistik, nur mit Zustimmung ---------- */
   var USAGE_KEY = 'rounds_usage_';
 
+  /* ---------- Zustimmung beim ersten Einloggen ---------- */
+  var HEALTH_KEY = 'rounds_health_';
+
+  function readChoice(key) {
+    try { var v = localStorage.getItem(key); return v === 'on' || v === 'off' ? v : null; }
+    catch (e) { logError('Zustimmung lesen', e); return null; }
+  }
+  function writeChoice(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { logError('Zustimmung speichern', e); }
+  }
+
+  function askConsent() {
+    if (!state.uid || state.consentAsked === state.uid) return;
+    state.consentAsked = state.uid;
+    var health = readChoice(HEALTH_KEY + state.uid);
+    state.health = health || 'ask';
+    var open = [];
+    if (!readChoice(USAGE_KEY + state.uid)) open.push('usage');
+    if (state.prefs.geo === 'ask') open.push('geo');
+    if (!health) open.push('health');
+    if (!open.length) return;
+    state.consent = { uid: state.uid, open: open, pick: {} };
+    if (window.RoundsTutorial) window.RoundsTutorial.stop();
+    var el = $('consent');
+    el.innerHTML = Views.consentView(state.consent);
+    el.hidden = false;
+    $('screen-app').inert = true;
+    document.body.style.overflow = 'hidden';
+    el.querySelector('h2').focus({ preventScroll: true });
+  }
+
+  function hideConsent() {
+    var el = $('consent');
+    state.consent = null;
+    if (el.hidden) return;
+    el.hidden = true;
+    el.innerHTML = '';
+    $('screen-app').inert = false;
+    document.body.style.overflow = '';
+  }
+
+  function pickConsent(t) {
+    var c = state.consent;
+    if (!c) return;
+    var key = t.getAttribute('data-key');
+    c.pick[key] = t.getAttribute('data-value');
+    Array.prototype.forEach.call($('consent').querySelectorAll('[data-key="' + key + '"]'), function (b) {
+      b.setAttribute('aria-pressed', b === t ? 'true' : 'false');
+    });
+    $('consent-save').disabled = c.open.some(function (k) { return !c.pick[k]; });
+  }
+
+  async function saveConsent() {
+    var c = state.consent;
+    if (!c || c.uid !== state.uid || c.open.some(function (k) { return !c.pick[k]; })) return;
+    var p = c.pick;
+    if (p.geo) { state.prefs.geo = p.geo === 'on' ? 'auto' : 'off'; savePrefs(); }
+    if (p.health) { state.health = p.health; writeChoice(HEALTH_KEY + c.uid, p.health); }
+    if (p.usage) {
+      writeChoice(USAGE_KEY + c.uid, p.usage);
+      /* Ist state.usage noch leer, zählt initUsage den Aufruf selbst. */
+      if (state.usage) { state.usage = p.usage; trackOpen(); }
+    }
+    hideConsent();
+    render(true);
+    if (window.RoundsTutorial && state.group && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
+    if (p.usage === 'off') {
+      var r = await sb.rpc('forget_usage');
+      if (r.error) logError('Nutzung löschen', r.error);
+    }
+  }
+
+  function setHealth(value) {
+    state.health = value;
+    writeChoice(HEALTH_KEY + state.uid, value);
+    render(true);
+    toast('Gespeichert.', 'good');
+  }
+
   async function initUsage() {
     var uid = state.uid;
     state.usage = null; state.isOwner = false; state.admin = null;
@@ -1008,6 +1091,7 @@
   }
 
   async function refreshGroupData(soft) {
+    askConsent();
     if (state.offline) return;
     if (!state.group) { render(false); return; }
     var token = ++state.loadToken;
@@ -1754,6 +1838,7 @@
         nowMs: Date.now()
       },
       usage: state.today,
+      noCounters: state.health === 'off',
       limits: { points: state.group.daily_limit == null ? null : Number(state.group.daily_limit), grams: state.group.alcohol_limit_g == null ? null : Number(state.group.alcohol_limit_g) }
     };
   }
@@ -3489,6 +3574,8 @@
     },
     'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
+    'consent-pick': pickConsent,
+    'consent-save': function () { return saveConsent(); },
     'usage-yes': function () { return setUsage('on'); },
     'usage-no': function () { return setUsage('off'); },
     'admin-reload': function () { state.admin = null; state.adminErr = null; render(false); loadAdmin(); },
@@ -4017,6 +4104,7 @@
         var gid = e.target.value; softSwap(function () { setGroup(gid); }); return;
       }
       if (e.target.id === 'usage-select') { setUsage(e.target.value); return; }
+      if (e.target.id === 'health-select') { setHealth(e.target.value); return; }
       if (e.target.id === 'period-select') { state.period = e.target.value; loadBoard(); render(false); return; }
       if (e.target.id === 'geo-share') {
         if (state.log && state.log.geo) state.log.geo.share = e.target.checked;

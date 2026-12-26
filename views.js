@@ -279,6 +279,26 @@
       '<div class="usage-row"><button type="button" class="btn" data-action="usage-yes">Ja</button><button type="button" class="btn" data-action="usage-no">Nein</button></div></div>';
   }
 
+  var CONSENT = {
+    usage: ['Nutzungsstatistik', 'Darf Rounds speichern, wann du die App öffnest und ob sie installiert ist? Nur der Betreiber sieht das, 90 Tage lang.'],
+    geo: ['Standort', 'Darf Rounds den Ort zu deinen Getränken speichern? Deine Gruppe sieht ihn auf der Karte. Pro Getränk abwählbar.'],
+    health: ['Zähler', 'Darf Rounds speichern, was du unter Kippe, Snus und Kotzen zählst? Diese Angaben können etwas über deine Gesundheit aussagen. Bei Nein bleiben die Zähler ausgeblendet.']
+  };
+
+  function consentView(c) {
+    var rows = c.open.map(function (k) {
+      var btn = function (value, label) {
+        return '<button type="button" class="btn" data-action="consent-pick" data-key="' + k + '" data-value="' + value + '" aria-pressed="false">' + label + '</button>';
+      };
+      return '<section class="consent-q" role="group" aria-label="' + CONSENT[k][0] + '"><h3>' + CONSENT[k][0] + '</h3><p>' + CONSENT[k][1] + '</p>' +
+        '<div class="usage-row">' + btn('on', 'Ja') + btn('off', 'Nein') + '</div></section>';
+    }).join('');
+    return '<div class="consent-card" role="dialog" aria-modal="true" aria-labelledby="consent-title">' +
+      '<div class="consent-body"><h2 id="consent-title" tabindex="-1">Deine Entscheidung</h2>' +
+      '<p class="muted">Alles ist freiwillig und später unter Gruppe, Mein Profil &amp; Gerät änderbar. <a href="datenschutz.html">Datenschutz</a></p>' + rows + '</div>' +
+      '<div class="consent-foot"><button type="button" id="consent-save" class="btn primary wide" data-action="consent-save" disabled>Weiter</button></div></div>';
+  }
+
   function adminView(state) {
     if (!state.isOwner) return '';
     var head = '<div class="stack adm"><div class="adm-head"><h2>Dashboard</h2><button type="button" class="linkbtn" data-action="admin-reload">Aktualisieren</button></div>';
@@ -889,6 +909,7 @@
             '<label>Ton beim Loggen<select data-pref="sound"><option value="on"' + (prefs.sound === 'off' ? '' : ' selected') + '>An</option><option value="off"' + (prefs.sound === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<label>Songs bei Fotos<select data-pref="songs"><option value="on"' + (prefs.songs === 'off' ? '' : ' selected') + '>Automatisch abspielen</option><option value="off"' + (prefs.songs === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             (state.usage ? '<label>Nutzung erfassen<select id="usage-select"><option value="on"' + (state.usage === 'on' ? ' selected' : '') + '>An</option><option value="off"' + (state.usage === 'on' ? '' : ' selected') + '>Aus</option></select></label>' : '') +
+            (state.health ? '<label>Zähler für Kippe, Snus, Kotzen<select id="health-select"><option value="on"' + (state.health === 'on' ? ' selected' : '') + '>An</option><option value="off"' + (state.health === 'on' ? '' : ' selected') + '>Aus</option></select></label>' : '') +
             '<label>Standort<select data-pref="geo">' + (prefs.geo === 'ask' ? '<option value="ask" selected disabled>Noch nicht entschieden</option>' : '') + '<option value="auto"' + (prefs.geo === 'auto' ? ' selected' : '') + '>An, pro Getränk abwählbar</option><option value="off"' + (prefs.geo === 'off' ? ' selected' : '') + '>Aus</option></select></label>' +
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
@@ -1070,7 +1091,8 @@
     return !ls.blob || ls.saving || !!Logic.validateDrink(logDrinkValues(ls));
   }
 
-  function modeChips(active) {
+  function modeChips(active, noCounters) {
+    if (noCounters) return '';
     return '<div class="chips mode-chips" role="group">' +
       '<button type="button" class="chip' + (active === 'drink' ? ' on' : '') + '"' + (active === 'drink' ? ' aria-pressed="true"' : ' data-action="open-log"') + '>Getränk</button>' +
       '<button type="button" class="chip' + (active === 'counter' ? ' on' : '') + '"' + (active === 'counter' ? ' aria-pressed="true"' : ' data-action="open-counters"') + '>Zähler</button>' +
@@ -1238,7 +1260,7 @@
       '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
         '<header class="sheet-head"><h2>Getränk loggen</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
         '<div class="sheet-body">' +
-          modeChips('drink') +
+          modeChips('drink', ctx.noCounters) +
           quick +
           shots +
           catButtons +
@@ -1358,6 +1380,7 @@
     wrappedPageCount: wrappedPageCount,
     wrappedBanner: wrappedBanner,
     counterSheetView: counterSheetView,
+    consentView: consentView,
     logPreview: logPreview,
     logPhoto: logPhoto,
     geoLine: geoLine,

@@ -144,7 +144,7 @@
 
   function maybeStart(uid) {
     if (!uid || el || isDone(uid)) return;
-    var busy = ['sheet', 'wrapped', 'camera', 'lightbox'].some(function (id) {
+    var busy = ['consent', 'sheet', 'wrapped', 'camera', 'lightbox'].some(function (id) {
       var n = document.getElementById(id);
       return n && !n.hidden;
     });
