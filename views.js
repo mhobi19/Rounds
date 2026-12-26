@@ -285,6 +285,14 @@
     health: ['Zähler', 'Darf Rounds speichern, was du unter Kippe, Snus und Kotzen zählst? Diese Angaben können etwas über deine Gesundheit aussagen. Bei Nein bleiben die Zähler ausgeblendet.']
   };
 
+  function consentProg(total, done) {
+    var left = total - done;
+    return {
+      pct: Math.round((done + 1) / (total + 1) * 100),
+      label: left <= 0 ? 'Alles beantwortet' : 'Noch ' + left + (left === 1 ? ' Frage' : ' Fragen')
+    };
+  }
+
   function consentView(c) {
     var rows = c.open.map(function (k) {
       var btn = function (value, label) {
@@ -293,8 +301,11 @@
       return '<section class="consent-q" role="group" aria-label="' + CONSENT[k][0] + '"><h3>' + CONSENT[k][0] + '</h3><p>' + CONSENT[k][1] + '</p>' +
         '<div class="usage-row">' + btn('on', 'Ja') + btn('off', 'Nein') + '</div></section>';
     }).join('');
+    var pg = consentProg(c.open.length, 0);
     return '<div class="consent-card" role="dialog" aria-modal="true" aria-labelledby="consent-title">' +
-      '<div class="consent-body"><h2 id="consent-title" tabindex="-1">Deine Entscheidung</h2>' +
+      '<div class="consent-body"><div class="prog" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pg.pct + '"><i id="consent-bar" style="width:' + pg.pct + '%"></i></div>' +
+      '<small class="prog-l" id="consent-prog-l">' + pg.label + '</small>' +
+      '<h2 id="consent-title" tabindex="-1">Deine Entscheidung</h2>' +
       '<p class="muted">Alles ist freiwillig und später unter Gruppe, Mein Profil &amp; Gerät änderbar. <a href="datenschutz.html">Datenschutz</a></p>' + rows + '</div>' +
       '<div class="consent-foot"><button type="button" id="consent-save" class="btn primary wide" data-action="consent-save" disabled>Weiter</button></div></div>';
   }
@@ -1381,6 +1392,7 @@
     wrappedBanner: wrappedBanner,
     counterSheetView: counterSheetView,
     consentView: consentView,
+    consentProg: consentProg,
     logPreview: logPreview,
     logPhoto: logPhoto,
     geoLine: geoLine,

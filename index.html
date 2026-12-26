@@ -1667,6 +1667,33 @@ select option,select optgroup{background-color:var(--win-solid);color:var(--tx)}
   .leaflet-container .leaflet-control-attribution{background:var(--win-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 /*D39END*/
+/*D40START*/
+/* ---------- Paket 40: Marke zuerst, Fortschrittsbalken ---------- */
+.tonight{background:var(--glass);border:1px solid var(--glassline);box-shadow:inset 0 1px 0 var(--hl);
+  -webkit-backdrop-filter:blur(22px) saturate(.9) brightness(.8);backdrop-filter:blur(22px) saturate(.9) brightness(.8)}
+.tonight::before{content:"";position:absolute;right:-26px;top:-18px;width:250px;height:290px;z-index:0;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%2230%2026%2044%2052%22%20fill=%22none%22%20stroke=%22%23f0b24c%22%20stroke-width=%226.4%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Cpath%20d=%22M42%2036v34%22/%3E%3Cpath%20d=%22M42%2036h9a10.5%2010.5%200%200%201%200%2021H42%22/%3E%3Cpath%20d=%22M52%2057l10%2013%22/%3E%3C/svg%3E") center/contain no-repeat;filter:blur(9px);opacity:.3}
+.tonight::after{display:none}
+.tonight .ring .r-bg{stroke:rgba(255,255,255,.16)}
+.tonight .ring .r-fg{stroke:var(--gold)}
+.tonight .ring-wrap.warn .r-fg{stroke:var(--warn)}
+.tonight .ring-wrap.full .r-fg{stroke:var(--bad)}
+.tonight .bar{background:rgba(255,255,255,.14)}
+.tonight .bar i{background:var(--gold)}
+.tonight .bar.warn i{background:var(--warn)}
+.tonight .bar.full i{background-color:var(--bad)}
+.shopc{border-color:var(--glassline)}
+.shopc-n b{color:var(--tx)}
+.shopc-bar i{background:rgba(255,255,255,.6)}
+.shopc small,.shopc-sub{color:rgba(255,255,255,.82);text-shadow:0 0 8px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.5)}
+.prog{height:4px;border-radius:2px;background:var(--glass-2);overflow:hidden;flex:none}
+.prog i{display:block;height:100%;border-radius:2px;background:var(--gold);transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.prog-l{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;margin-top:-6px}
+.tut-card .prog{margin-bottom:10px}
+@media (prefers-reduced-motion:reduce){.prog i{transition:none}}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.tonight{background:var(--win-solid)}}
+@media (prefers-reduced-transparency:reduce){.tonight{background:var(--win-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+/*D40END*/
 </style>
 </head>
 <body>

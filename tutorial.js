@@ -38,7 +38,7 @@
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-labelledby', 'tut-title');
     el.innerHTML = '<div class="tut-hole" hidden></div><button type="button" class="tut-tap" aria-label="Hier tippen" hidden></button>' +
-      '<div class="tut-card"><small class="tut-count"></small><h2 id="tut-title"></h2><p class="tut-text"></p>' +
+      '<div class="tut-card"><div class="prog" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100"><i></i></div><small class="tut-count"></small><h2 id="tut-title"></h2><p class="tut-text"></p>' +
       '<div class="tut-practice" hidden><div class="tut-drinks">' +
         '<button type="button" data-drink="Bier" aria-pressed="false">Bier</button>' +
         '<button type="button" data-drink="Wein" aria-pressed="false">Wein</button>' +
@@ -93,7 +93,11 @@
     }
     var target = step.target ? document.querySelector(step.target) : null;
     if (step.target && !step.tap && !visible(target)) { next(); return; }
-    $('.tut-count').textContent = (index + 1) + ' von ' + STEPS.length;
+    var left = STEPS.length - 1 - index;
+    $('.tut-count').textContent = left === 0 ? 'Letzter Schritt' : (left <= 2 ? 'Noch ' + left : (index + 1) + ' von ' + STEPS.length);
+    var pct = Math.round((index + 2) / (STEPS.length + 1) * 100);
+    $('.tut-card .prog i').style.width = pct + '%';
+    $('.tut-card .prog').setAttribute('aria-valuenow', String(pct));
     $('h2').textContent = step.title;
     $('.tut-text').textContent = step.text;
     $('.tut-practice').hidden = !step.practice;

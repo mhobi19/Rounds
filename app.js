@@ -1020,6 +1020,10 @@
       b.setAttribute('aria-pressed', b === t ? 'true' : 'false');
     });
     $('consent-save').disabled = c.open.some(function (k) { return !c.pick[k]; });
+    var pg = Views.consentProg(c.open.length, c.open.filter(function (k) { return c.pick[k]; }).length);
+    var bar = $('consent-bar'), lab = $('consent-prog-l');
+    if (bar) { bar.style.width = pg.pct + '%'; bar.parentNode.setAttribute('aria-valuenow', String(pg.pct)); }
+    if (lab) lab.textContent = pg.label;
   }
 
   async function saveConsent() {
