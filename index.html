@@ -1574,6 +1574,73 @@ h1,h2,h3{text-wrap:balance}
 .dev-load.go .dev-pix{opacity:0}
 @keyframes devflick{0%{opacity:0}30%{opacity:1}50%{opacity:.2}100%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.dev-load{display:none}.dev.ready .dev-stage{animation:none}}
+/*D38START*/
+/* ---------- Paket 38: Glas überall ----------
+   Flächen: weißes Alpha wie in Rangliste und Verlauf, ohne Weichzeichner.
+   Fenster (Sheets, Zustimmung, Tutorial, Hinweis): neutrales Dunkel mit Weichzeichner. */
+:root{
+  --glass-win:rgba(32,30,36,.66);
+  --glass-fld:rgba(255,255,255,.07);
+  --glass-edge:rgba(255,255,255,.16);
+  --win-blur:blur(28px) saturate(.9) brightness(.7);
+  --win-solid:#1d1c22;
+}
+@supports (color:oklch(0 0 0)){
+  :root{
+    --glass-win:oklch(.24 .008 285/.66);
+    --glass-fld:oklch(1 0 0/.07);
+    --glass-edge:oklch(1 0 0/.16);
+    --win-solid:oklch(.21 .008 285);
+  }
+}
+
+/* Gruppe-Tab */
+.coderow,.mrow,.glist{background:var(--glass);border-color:var(--glassline);box-shadow:inset 0 1px 0 var(--hl)}
+.mrow:active,.grow:active,.icon-btn:active{background:var(--glass-2)}
+.coderow small,.mrow small,.glist small{text-shadow:0 0 8px rgba(0,0,0,.6),0 1px 2px rgba(0,0,0,.5)}
+.grow-i,.av.more{background:var(--glass-2)}
+
+/* Rang-Shop, Credits, Zähler, Admin, Song, Chat */
+.shopc,.cnt,.song-card,.song-row,.adm-chart,.adm-list{background:var(--glass);border-color:var(--glassline)}
+.shopc{border-color:var(--gold)}
+.rk-card,.cr-next{background:radial-gradient(120% 90% at 50% 0%,oklch(1 0 0/.11),var(--glass) 72%)}
+.rk-card{box-shadow:inset 0 0 0 1px var(--glassline)}
+.song-add{background:radial-gradient(circle,var(--gold-14) 1px,transparent 1.6px) 0 0/8px 8px,var(--glass)}
+.song-card>.song-bg-scrim{background:linear-gradient(180deg,transparent,rgba(24,22,28,.88) 92%)}
+.song-art,.chat-day span,.cm.ot .cm-bub{background:var(--glass-2)}
+.cm.ot .cm-bub,.cm-act button{border-color:var(--glassline)}
+.cm-act button{background:var(--glass-fld)}
+.chat-compose,.chat-foot{background:transparent}
+.chat-compose{border-top-color:var(--glassline)}
+
+/* Felder, Knöpfe, Auswahl */
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=search],select,
+.chat-compose textarea,.song-search input{background:var(--glass-fld);border-color:var(--glassline)}
+select option,select optgroup{background-color:var(--win-solid);color:var(--tx)}
+.btn,.chip{background:var(--glass-fld);border-color:var(--glassline)}
+.btn.ghost,.btn.danger{background:transparent}
+.cat{background:linear-gradient(165deg,oklch(.36 .08 var(--h,60)/.36) 0%,var(--glass) 64%);border-color:var(--glassline)}
+
+/* Fenster */
+.sheet{background:rgba(3,3,10,.56)}
+.consent{background:rgba(3,3,10,.6)}
+.sheet-card,.consent-card,.toast,.tut-card{
+  background:var(--glass-win);
+  -webkit-backdrop-filter:var(--win-blur);backdrop-filter:var(--win-blur);
+  border:1px solid var(--glassline);
+  box-shadow:0 -20px 60px var(--shade),inset 0 1px 0 var(--glass-edge)}
+.sheet-card{border-bottom:0}
+.toast,.tut-card{box-shadow:0 10px 30px var(--shade),inset 0 1px 0 var(--glass-edge)}
+.sheet-foot{background:transparent;border-top:1px solid var(--glassline)}
+
+/* Ohne Weichzeichner oder mit reduzierter Transparenz: deckend, aber neutral */
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .sheet-card,.consent-card,.toast,.tut-card{background:var(--win-solid)}
+}
+@media (prefers-reduced-transparency:reduce){
+  .sheet-card,.consent-card,.toast,.tut-card{background:var(--win-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+/*D38END*/
 </style>
 </head>
 <body>
