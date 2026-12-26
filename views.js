@@ -12,6 +12,12 @@
   var esc = Logic.esc;
   var fmt = Logic.fmt;
 
+  function pwField(label, name, ac, placeholder) {
+    return '<div class="pw-field"><label>' + label + '<input name="' + name + '" type="password" minlength="8" autocomplete="' + ac + '"' +
+      (placeholder ? ' placeholder="' + placeholder + '"' : '') + '></label>' +
+      '<button type="button" class="pw-eye" data-action="pw-toggle" aria-label="Passwort anzeigen" aria-pressed="false">' + icon('eye') + '</button></div>';
+  }
+
   function icon(name, cls) {
     return '<svg class="ic' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
   }
@@ -130,8 +136,8 @@
       return head +
         '<p class="muted center">Lege ein neues Passwort fest.</p>' +
         '<form id="recover-form" class="lg-form" novalidate>' +
-          '<label>Neues Passwort<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="mindestens 8 Zeichen"></label>' +
-          '<label>Noch einmal<input name="password2" type="password" minlength="8" autocomplete="new-password"></label>' +
+          pwField('Neues Passwort', 'password', 'new-password', 'mindestens 8 Zeichen') +
+          pwField('Noch einmal', 'password2', 'new-password', '') +
           '<button class="btn primary wide" type="submit">Passwort speichern</button>' +
           '<p class="msg" id="auth-msg" role="alert"></p>' +
         '</form>' +
@@ -147,7 +153,7 @@
         '<form id="auth-form" class="lg-form" data-mode="' + (signup ? 'signup' : 'login') + '" novalidate>' +
           (signup ? '<label>Name<input name="name" type="text" maxlength="24" autocomplete="nickname" placeholder="So sehen dich die anderen"></label>' : '') +
           '<label>E-Mail<input name="email" type="email" autocomplete="email" inputmode="email" placeholder="du@beispiel.de"></label>' +
-          '<label>Passwort<input name="password" type="password" minlength="8" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" placeholder="mindestens 8 Zeichen"></label>' +
+          pwField('Passwort', 'password', signup ? 'new-password' : 'current-password', 'mindestens 8 Zeichen') +
           '<label class="check"><input type="checkbox" class="sw" role="switch" name="keep" checked><span>Angemeldet bleiben</span></label>' +
           (signup ? '<label class="check"><input type="checkbox" name="adult"><span>Ich bin mindestens 18 Jahre alt.</span></label>' : '') +
           '<button class="btn primary wide" type="submit">' + (signup ? 'Konto erstellen' : 'Anmelden') + '</button>' +

@@ -1,5 +1,5 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v60';
+var VERSION = 'runde-v61';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [

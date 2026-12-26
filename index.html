@@ -1715,6 +1715,33 @@ input.sw[type=checkbox]:focus-visible,body .rs-dialog input[type=checkbox]:focus
 label.setting{flex-direction:row;align-items:center;justify-content:space-between;gap:14px;min-height:44px;color:var(--tx);font-size:15px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){input.sw[type=checkbox],input.sw[type=checkbox]::after,body .rs-dialog input[type=checkbox]::after{transition:none}}
 /*D41END*/
+/* D42: Passwort-Auge, Bestätigungsfenster, Nach oben, Sprunglink, Hover */
+.pw-field{position:relative}
+.pw-field input{padding-right:52px!important}
+.pw-eye{position:absolute;right:2px;bottom:2px;width:44px;height:44px;display:grid;place-items:center;background:none;border:0;border-radius:8px;color:var(--mut);cursor:pointer}
+.pw-eye[aria-pressed="true"]{color:var(--gold)}
+.pw-eye:active,.to-top:active{transform:scale(.94)}
+.pw-eye:focus-visible,.to-top:focus-visible,.ask .btn:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+.ask{margin:auto;width:min(360px,calc(100% - 32px));padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--s1);color:var(--tx)}
+.ask::backdrop{background:rgba(3,3,10,.66)}
+.ask form{display:flex;flex-direction:column;gap:12px}
+.ask h2{font-size:20px;margin:0;overflow-wrap:anywhere}
+.ask p{margin:0;color:var(--mut);line-height:1.45;overflow-wrap:anywhere}
+.ask label{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.ask label[hidden]{display:none}
+.ask-btns{display:flex;gap:8px;margin-top:4px}
+.ask-btns .btn{flex:1;box-shadow:none;border-radius:10px}
+.to-top{position:fixed;right:14px;bottom:calc(var(--nav) + 14px + env(safe-area-inset-bottom));z-index:20;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:var(--s1);color:var(--tx);cursor:pointer}
+.to-top[hidden]{display:none}
+#view.flush ~ .to-top{display:none}
+#view:focus{outline:none}
+.skip{position:fixed;left:12px;top:-80px;z-index:60;padding:10px 14px;border-radius:10px;background:var(--gold);color:#2a1706;font-weight:700;text-decoration:none}
+.skip:focus{top:calc(8px + env(safe-area-inset-top))}
+@media (hover:hover) and (pointer:fine){
+  .btn:not(:disabled):hover,.chip:hover,.icon-btn:hover,.to-top:hover{filter:brightness(1.14)}
+  .tabs button[data-tab]:not(.on):hover,.seg button:not(.on):hover,.pw-eye:hover{color:var(--tx)}
+  .linkbtn:hover{text-decoration:underline}
+}
 </style>
 </head>
 <body>
@@ -1750,6 +1777,9 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></symbol>
   <symbol id="i-selfie" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.2"/><path d="M5.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-bier" viewBox="0 0 24 24"><path d="M5.5 8h10v10.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M15.5 10H18a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 18 16h-2.5"/><path d="M5.5 8c-1.2 0-2-.9-2-2s.9-2 2-2c.4-1 1.3-1.6 2.5-1.6S10 3 10.4 4c.5-.4 1-.6 1.6-.6 1.3 0 2.3 1 2.3 2.3 0 1.4-.9 2.3-2 2.3"/><path d="M9 11.5v5M12 11.5v5"/></symbol>
   <symbol id="i-radler" viewBox="0 0 24 24"><path d="M6.5 4h9l-1 16h-7z"/><path d="M7 9h8"/><circle cx="17.5" cy="5.5" r="2.7"/><path d="M17.5 2.8v5.4M14.8 5.5h5.4"/></symbol>
@@ -1795,6 +1825,7 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
 <section id="screen-auth" hidden></section>
 
 <section id="screen-app" hidden>
+  <a id="skip" class="skip" href="#view">Zum Inhalt springen</a>
   <header class="top">
     <div class="sel">
       <select id="group-select" aria-label="Gruppe wählen"></select>
@@ -1803,7 +1834,8 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
     <button class="icon-btn chat-btn" data-action="open-chat" aria-label="Chat" hidden><svg class="ic" aria-hidden="true"><use href="#i-chat"></use></svg><i class="unread" hidden></i></button>
     <button class="icon-btn" data-action="refresh" aria-label="Aktualisieren"><svg class="ic" aria-hidden="true"><use href="#i-refresh"></use></svg></button>
   </header>
-  <main id="view"></main>
+  <main id="view" tabindex="-1"></main>
+  <button type="button" id="to-top" class="to-top" aria-label="Nach oben" hidden><svg class="ic" aria-hidden="true"><use href="#i-up"></use></svg></button>
   <nav class="tabs" aria-label="Hauptmenü">
     <button data-tab="rank"><svg class="ic" aria-hidden="true"><use href="#i-trophy"></use></svg>Rangliste</button>
     <button data-tab="feed"><svg class="ic" aria-hidden="true"><use href="#i-list"></use></svg>Verlauf</button>
@@ -1840,6 +1872,15 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   <button type="button" id="lightbox-song" class="lb-song" data-action="song-toggle" aria-label="Song pausieren" hidden><svg class="ic" aria-hidden="true"><use href="#i-note"></use></svg><span></span><svg class="ic lb-song-state" aria-hidden="true"><use href="#i-pause"></use></svg></button>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="ask" class="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <form id="ask-form" novalidate>
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <label id="ask-field" hidden><span id="ask-label"></span><input id="ask-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <div class="ask-btns"><button type="button" id="ask-no" class="btn ghost">Abbrechen</button><button type="submit" id="ask-ok" class="btn primary"></button></div>
+  </form>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>

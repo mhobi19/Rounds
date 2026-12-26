@@ -1769,6 +1769,61 @@
     });
   }
 
+  /* ---------- Bestätigen im Rounds-Design ---------- */
+  // Antwort: null = abgebrochen, sonst der eingetippte Text (ohne Eingabefeld '').
+  function ask(o) {
+    var d = $('ask');
+    if (!d || typeof d.showModal !== 'function') {
+      logError('Bestätigungsfenster', new Error('dialog wird nicht unterstützt'));
+      var plain = o.label ? window.prompt(o.text) : (window.confirm(o.text) ? '' : null);
+      return Promise.resolve(plain);
+    }
+    if (d.open) return Promise.resolve(null);
+    var input = $('ask-input'), ok = $('ask-ok');
+    $('ask-title').textContent = o.title;
+    $('ask-text').textContent = o.text;
+    $('ask-label').textContent = o.label || '';
+    $('ask-field').hidden = !o.label;
+    input.value = '';
+    ok.textContent = o.ok;
+    ok.className = 'btn ' + (o.danger ? 'danger' : 'primary');
+    return new Promise(function (resolve) {
+      d.returnValue = '';
+      d.addEventListener('close', function () {
+        resolve(d.returnValue === 'ok' ? input.value : null);
+      }, { once: true });
+      d.showModal();
+      (o.label ? input : $('ask-no')).focus();
+    });
+  }
+
+  function initAsk() {
+    var d = $('ask');
+    if (!d) return;
+    $('ask-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      d.close('ok');
+    });
+    $('ask-no').addEventListener('click', function () { d.close(''); });
+    d.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === d) d.close(''); });
+    d.addEventListener('keydown', function (e) { e.stopPropagation(); });
+  }
+
+  /* ---------- Nach oben und Sprunglink ---------- */
+  function initScrollAids() {
+    var view = $('view'), up = $('to-top'), skip = $('skip');
+    if (!view) return;
+    if (up) {
+      view.addEventListener('scroll', function () { up.hidden = view.scrollTop < 600; }, { passive: true });
+      up.addEventListener('click', function () {
+        view.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+        view.focus({ preventScroll: true });
+      });
+    }
+    if (skip) skip.addEventListener('click', function (e) { e.preventDefault(); view.focus(); });
+  }
+
   /* ---------- Karte ---------- */
   function initMap() {
     var el = $('map');
@@ -2195,7 +2250,8 @@
       renderChatList(false);
       return;
     }
-    if (!window.confirm('Diese Nachricht für alle löschen?')) return;
+    if (await ask({ title: 'Nachricht löschen?', text: 'Sie verschwindet für alle.', ok: 'Löschen', danger: true }) === null) return;
+    if (state.chat !== c) return;
     var r = await sb.rpc('delete_message', { p_id: id });
     if (r.error) throw r.error;
     if (state.chat !== c) return;
@@ -3563,7 +3619,7 @@
       await flushQueue(true);
     },
     'discard-pending': async function (t) {
-      if (!window.confirm('Dieses Getränk samt Foto verwerfen? Es zählt dann nicht.')) return;
+      if (await ask({ title: 'Getränk verwerfen?', text: 'Foto und Eintrag werden entfernt. Es zählt dann nicht.', ok: 'Verwerfen', danger: true }) === null) return;
       try { await window.RundeQueue.remove(t.getAttribute('data-id')); }
       catch (e) { logError('Verwerfen', e); toast('Konnte nicht verworfen werden.', 'bad'); return; }
       await refreshPending();
@@ -3581,6 +3637,16 @@
     },
     'counter-undo': function (t) { return undoCounter(t.getAttribute('data-kind')); },
     'close-sheet': closeSheet,
+    'pw-toggle': function (t) {
+      var input = t.parentNode.querySelector('input');
+      if (!input) return;
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      t.setAttribute('aria-pressed', String(show));
+      t.setAttribute('aria-label', show ? 'Passwort verbergen' : 'Passwort anzeigen');
+      var use = t.querySelector('use');
+      if (use) use.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+    },
     'consent-pick': pickConsent,
     'consent-save': function () { return saveConsent(); },
     'usage-yes': function () { return setUsage('on'); },
@@ -3687,11 +3753,11 @@
     },
     'gsheet': function (t) { openGroupSheet(t.getAttribute('data-kind')); },
     'credit-reload': function () { state.credit = null; state.creditErr = null; refreshGroupSheet(); loadCredit(); },
-    'buy-rank': function (t) {
+    'buy-rank': async function (t) {
       var id = t.getAttribute('data-id'), r = Logic.rankInfo(id);
       var it = state.credit && (state.credit.items || []).filter(function (x) { return x.id === id; })[0];
       if (!r || !it) return;
-      if (!window.confirm('Rang „' + r.name + '“ für ' + Logic.money(it.price) + ' Credits kaufen? Das lässt sich nicht rückgängig machen.')) return;
+      if (await ask({ title: 'Rang „' + r.name + '“ kaufen?', text: 'Kostet ' + Logic.money(it.price) + ' Credits. Das lässt sich nicht rückgängig machen.', ok: 'Kaufen' }) === null) return;
       creditCall('buy_rank', { p_item: id }, 'Neuer Rang: ' + r.name);
     },
     'equip-rank': function (t) {
@@ -3728,25 +3794,26 @@
       songUi(ls).open = false;
       renderSong();
     },
-    'flag': function (t) {
-      if (!window.confirm('Dieses Getränk anzweifeln? Mit genug Meldungen zählt es nicht mehr.')) return;
-      rpcAndRefresh('flag_drink', { p_id: t.getAttribute('data-id') }, 'Gemeldet.');
+    'flag': async function (t) {
+      var id = t.getAttribute('data-id');
+      if (await ask({ title: 'Getränk anzweifeln?', text: 'Mit genug Meldungen zählt es nicht mehr.', ok: 'Anzweifeln' }) === null) return;
+      rpcAndRefresh('flag_drink', { p_id: id }, 'Gemeldet.');
     },
     'unflag': function (t) {
       rpcAndRefresh('unflag_drink', { p_id: t.getAttribute('data-id') }, 'Meldung zurückgenommen.');
     },
     'delete': async function (t) {
-      if (!window.confirm('Dieses Getränk löschen?')) return;
-      var path = t.getAttribute('data-path');
-      var r = await rpcAndRefresh('delete_drink', { p_id: t.getAttribute('data-id') }, 'Gelöscht.');
+      var path = t.getAttribute('data-path'), id = t.getAttribute('data-id');
+      if (await ask({ title: 'Getränk löschen?', text: 'Der Eintrag wird endgültig entfernt.', ok: 'Löschen', danger: true }) === null) return;
+      var r = await rpcAndRefresh('delete_drink', { p_id: id }, 'Gelöscht.');
       if (r && path) {
         sb.storage.from(BUCKET).remove([path]).then(function (x) { if (x.error) logError('Foto löschen', x.error); });
       }
     },
     'kick': async function (t) {
       var uid = t.getAttribute('data-user'), nm = t.getAttribute('data-name');
-      if (!window.confirm(nm + ' aus der Gruppe entfernen? Alle Getränke und Fotos von ' + nm + ' in dieser Gruppe werden gelöscht.')) return;
       var gid = state.group.id;
+      if (await ask({ title: nm + ' entfernen?', text: 'Alle Getränke und Fotos von ' + nm + ' in dieser Gruppe werden gelöscht.', ok: 'Entfernen', danger: true }) === null) return;
       if (!(await removePhotos(gid, uid))) return;
       var r = await sb.rpc('kick_member', { p_group: gid, p_user: uid });
       if (r.error) { logError('kick_member', r.error); toast(humanError(r.error), 'bad'); return; }
@@ -3754,27 +3821,27 @@
       await refreshGroupData(false);
     },
     'reset-code': async function () {
-      if (!window.confirm('Neuen Code erzeugen? Der alte Code funktioniert danach nicht mehr.')) return;
-      var r = await sb.rpc('reset_invite_code', { p_group: state.group.id });
+      var gid = state.group.id;
+      if (await ask({ title: 'Neuen Code erzeugen?', text: 'Der alte Code funktioniert danach nicht mehr.', ok: 'Erzeugen' }) === null) return;
+      var r = await sb.rpc('reset_invite_code', { p_group: gid });
       if (r.error) { logError('reset_invite_code', r.error); toast(humanError(r.error), 'bad'); return; }
       await loadGroups();
       toast('Neuer Code: ' + r.data, 'good');
       render(false);
     },
     'leave-group': async function () {
-      if (!window.confirm('Gruppe "' + state.group.name + '" verlassen? Deine Getränke und Fotos dort werden gelöscht.')) return;
       var gid = state.group.id;
+      if (await ask({ title: 'Gruppe verlassen?', text: 'Deine Getränke und Fotos in „' + state.group.name + '“ werden gelöscht.', ok: 'Verlassen', danger: true }) === null) return;
       if (!(await removePhotos(gid, state.uid))) return;
       var r = await sb.rpc('leave_group', { p_group: gid });
       if (r.error) { logError('leave_group', r.error); toast(humanError(r.error), 'bad'); return; }
       await afterGroupGone('Du hast die Gruppe verlassen.');
     },
     'delete-group': async function () {
-      var name = state.group.name;
-      var typed = window.prompt('Gruppe "' + name + '" und ALLE Getränke und Fotos darin endgültig löschen?\nZur Bestätigung den Gruppennamen eintippen:');
+      var name = state.group.name, gid = state.group.id;
+      var typed = await ask({ title: 'Gruppe löschen?', text: '„' + name + '“ mit allen Getränken und Fotos wird endgültig gelöscht.', label: 'Zur Bestätigung den Gruppennamen eintippen', ok: 'Endgültig löschen', danger: true });
       if (typed === null) return;
       if (typed.trim() !== name) { toast('Name stimmt nicht. Nichts gelöscht.', 'bad'); return; }
-      var gid = state.group.id;
       if (!(await removePhotos(gid, null))) return;
       var r = await sb.rpc('delete_group', { p_group: gid });
       if (r.error) { logError('delete_group', r.error); toast(humanError(r.error), 'bad'); return; }
@@ -3814,8 +3881,9 @@
     'delete-account': async function (t) {
       if (!sb || !state.session || state.offline || navigator.onLine === false) { toast('Konto löschen geht nur mit Internet.', 'bad'); return; }
       if (flushing) { toast('Es wird gerade noch etwas hochgeladen. Versuch es gleich nochmal.', 'bad'); return; }
-      var typed = window.prompt('Dein Konto, deine Getränke, Fotos und Standorte werden endgültig gelöscht.\nGruppen, in denen du allein bist, auch. Bist du Admin, übernimmt ein anderes Mitglied.\n\nZur Bestätigung LÖSCHEN eintippen:');
+      var typed = await ask({ title: 'Konto löschen?', text: 'Dein Konto, deine Getränke, Fotos und Standorte werden endgültig gelöscht. Gruppen, in denen du allein bist, auch. Bist du Admin, übernimmt ein anderes Mitglied.', label: 'Zur Bestätigung LÖSCHEN eintippen', ok: 'Konto löschen', danger: true });
       if (typed === null) return;
+      if (!state.session || flushing || state.offline || navigator.onLine === false) { toast('Gerade nicht möglich. Internet prüfen und nochmal versuchen.', 'bad'); return; }
       var word = typed.trim().normalize('NFC').toUpperCase();
       if (word !== 'LÖSCHEN' && word !== 'LOESCHEN') { toast('Wort stimmt nicht. Nichts gelöscht.', 'bad'); return; }
       var uid = state.uid;
@@ -3970,6 +4038,8 @@
       }
     });
 
+    initAsk();
+    initScrollAids();
     initSwipe();
     initSheetSwipe();
     initIndicatorPreview();
