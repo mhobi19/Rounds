@@ -1641,6 +1641,32 @@ select option,select optgroup{background-color:var(--win-solid);color:var(--tx)}
   .sheet-card,.consent-card,.toast,.tut-card{background:var(--win-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 /*D38END*/
+/*D39START*/
+/* ---------- Paket 39: Glas auf der Karte ----------
+   Die Karte ist unruhig, deshalb hier Fenster-Glas mit Weichzeichner. */
+.maptools .seg,.maphint,.maptools .rs-launch,.leaflet-bar,.leaflet-popup-content-wrapper,
+.leaflet-container .leaflet-control-attribution{
+  background:var(--glass-win);
+  -webkit-backdrop-filter:var(--win-blur);backdrop-filter:var(--win-blur);
+  border:1px solid var(--glassline);
+  box-shadow:0 10px 30px var(--shade),inset 0 1px 0 var(--glass-edge)}
+.leaflet-popup-tip{background:var(--glass-win);border:1px solid var(--glassline);box-shadow:none}
+.rs-launch{background:var(--glass-fld);border-color:var(--glassline)}
+.leaflet-touch .leaflet-bar,.leaflet-bar{border:1px solid var(--glassline);border-radius:12px;overflow:hidden}
+.leaflet-bar a,.leaflet-bar a:hover,.leaflet-bar a:focus{background-color:transparent;color:var(--tx);border-bottom-color:var(--glassline)}
+.leaflet-bar a:hover{background-color:var(--glass-2)}
+.leaflet-bar a.leaflet-disabled{background-color:transparent;color:var(--mut)}
+.leaflet-container .leaflet-control-attribution{border:0;border-radius:8px 0 0 0;color:var(--mut);box-shadow:none}
+.leaflet-container .leaflet-control-attribution a{color:var(--mut)}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .maptools .seg,.maphint,.maptools .rs-launch,.leaflet-bar,.leaflet-popup-content-wrapper,.leaflet-popup-tip,
+  .leaflet-container .leaflet-control-attribution{background:var(--win-solid)}
+}
+@media (prefers-reduced-transparency:reduce){
+  .maptools .seg,.maphint,.maptools .rs-launch,.leaflet-bar,.leaflet-popup-content-wrapper,.leaflet-popup-tip,
+  .leaflet-container .leaflet-control-attribution{background:var(--win-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+/*D39END*/
 </style>
 </head>
 <body>
