@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Sicherheitsregel: erlaubt nur eigene Dateien, die zwei Bibliotheken von jsdelivr, Supabase und die Kartenkacheln. Bleibt die App leer, diese eine Zeile löschen. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob: https://*.supabase.co https://*.mzstatic.com https://tile.openstreetmap.org https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://itunes.apple.com; font-src 'self' data:; media-src 'self' blob: https://audio-ssl.itunes.apple.com https://audio.itunes.apple.com https://*.mzstatic.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob: https://*.supabase.co https://*.mzstatic.com https://tile.openstreetmap.org https://tiles.openfreemap.org https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://itunes.apple.com https://tiles.openfreemap.org; font-src 'self' data:; media-src 'self' blob: https://audio-ssl.itunes.apple.com https://audio.itunes.apple.com https://*.mzstatic.com; manifest-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12080d">
 <meta name="color-scheme" content="dark">
@@ -1742,6 +1742,48 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   .tabs button[data-tab]:not(.on):hover,.seg button:not(.on):hover,.pw-eye:hover{color:var(--tx)}
   .linkbtn:hover{text-decoration:underline}
 }
+/* D43: helle Karte, warme Fenster, runde Auswahlfelder */
+:root{--win-bx:linear-gradient(180deg,oklch(.31 .09 12),oklch(.22 .06 10) 38%,oklch(.17 .035 8));--fld-bx:oklch(.28 .07 11);--edge-bx:oklch(.78 .12 78/.38)}
+.sheet-card,.consent-card,.ask{background:var(--win-bx);border:1px solid var(--edge-bx);-webkit-backdrop-filter:none;backdrop-filter:none}
+.sheet-card{border-bottom:0;border-radius:26px 26px 0 0}
+.sheet-card::before{background:var(--gold)}
+.sheet-card .rk-card,.sheet-card .grow,.sheet-card .mrow,.sheet-card .fold,.sheet-card .card{background:linear-gradient(180deg,oklch(.34 .085 12/.75),oklch(.25 .06 10/.75));box-shadow:inset 0 0 0 1px var(--edge-bx)}
+.sheet-card .cr-next{background:radial-gradient(120% 130% at 15% 0%,oklch(.46 .13 14),oklch(.27 .08 11) 70%);border:1px solid var(--gold)}
+.sheet-card .cr-next .btn{background:var(--gold);border-color:var(--gold);color:#2a1706;font-weight:700}
+.sheet-card .cr-tier h3{color:var(--gold)}
+.sheet-card .rk-card.locked svg{opacity:.75;filter:none}
+.ask{border-radius:26px}
+#screen-app .map-wrap .leaflet-tile-pane,#map .leaflet-tile-pane{filter:none}
+#map.leaflet-container{background:#f8f4f0}
+.pk{position:relative;display:block;min-width:0}
+.pk select{width:100%;pointer-events:none}
+.prow .pk{display:inline-block}
+.pk-hit{position:absolute;inset:0;width:100%;background:transparent;border:0;border-radius:14px;cursor:pointer}
+.pk-hit:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+.pk:active{transform:scale(.98)}
+.pk select:not(#group-select){-webkit-appearance:none;appearance:none;border-radius:14px;border:1px solid var(--edge-bx);background:var(--fld-bx) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f0b85a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center/16px;padding-right:38px}
+.pick{position:fixed;margin:0;padding:0;max-width:none;max-height:none;overflow:hidden;color:var(--tx);border:0;border-radius:32px;
+  background:linear-gradient(165deg,oklch(.5 .11 14/.58),oklch(.28 .09 11/.55) 35%,oklch(.22 .07 9/.66));
+  -webkit-backdrop-filter:blur(18px) saturate(1.9) brightness(.9);backdrop-filter:blur(18px) saturate(1.9) brightness(.9);
+  box-shadow:0 2px 6px rgba(0,0,0,.3),0 14px 32px rgba(0,0,0,.45),0 36px 80px rgba(0,0,0,.55),
+    inset 0 1.5px 1px oklch(1 0 0/.38),inset 1px 0 1px oklch(1 0 0/.14),inset -1px 0 1px oklch(1 0 0/.14),inset 0 -1px 1px oklch(1 0 0/.2),inset 0 0 22px oklch(1 0 0/.06)}
+.pick[open]{animation:pickin .32s cubic-bezier(.2,1.25,.35,1)}
+@keyframes pickin{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:scale(1)}}
+.pick::backdrop{background:transparent}
+.pick-box{padding:8px}
+.pick h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+#pick-list{max-height:min(60dvh,420px);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+.pick-opt{text-shadow:0 1px 3px rgba(0,0,0,.5);flex:none;display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;background:none;border:0;border-radius:22px;color:var(--tx);font-size:17px;text-align:left;cursor:pointer}
+.pick-opt::before{content:"";width:6px;height:12px;margin:0 6px 3px 2px;border:solid transparent;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);flex:none}
+.pick-opt[aria-current]{color:var(--gold);font-weight:600}
+.pick-opt[aria-current]::before{border-color:var(--gold)}
+.pick-opt:active{background:oklch(1 0 0/.12)}
+.pick-opt:focus-visible{outline:2px solid var(--vio);outline-offset:-2px}
+@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){.pick{background:oklch(.29 .08 11)}}
+@media (prefers-reduced-motion:reduce){.pick[open]{animation:none}}
+@media (prefers-reduced-transparency:reduce){.pick{background:oklch(.29 .08 11);-webkit-backdrop-filter:none;backdrop-filter:none}}
+#map .leaflet-control-attribution{font-size:10px;line-height:1.5;padding:1px 7px;background:var(--win-solid);color:var(--tx);border-radius:8px 0 0 0;-webkit-backdrop-filter:none;backdrop-filter:none}
+#map .leaflet-control-attribution a{color:var(--tx)}
 </style>
 </head>
 <body>
@@ -1872,6 +1914,10 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   <button type="button" id="lightbox-song" class="lb-song" data-action="song-toggle" aria-label="Song pausieren" hidden><svg class="ic" aria-hidden="true"><use href="#i-note"></use></svg><span></span><svg class="ic lb-song-state" aria-hidden="true"><use href="#i-pause"></use></svg></button>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
+
+<dialog id="pick" class="pick" aria-labelledby="pick-title">
+  <div class="pick-box"><h2 id="pick-title"></h2><div id="pick-list"></div></div>
+</dialog>
 
 <dialog id="ask" class="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
   <form id="ask-form" novalidate>

@@ -1824,7 +1824,150 @@
     if (skip) skip.addEventListener('click', function (e) { e.preventDefault(); view.focus(); });
   }
 
+  /* ---------- Auswahlfelder im Rounds-Design ---------- */
+  function pickName(sel) {
+    var l = sel.closest('label');
+    var t = sel.getAttribute('aria-label') || (l && l.firstChild && l.firstChild.nodeType === 3 ? l.firstChild.textContent.trim() : '');
+    return t || 'Auswählen';
+  }
+
+  function wrapSelect(sel) {
+    if (sel.hasAttribute('data-pk') || !sel.parentNode) return;
+    sel.setAttribute('data-pk', '1');
+    sel.tabIndex = -1;
+    var box = document.createElement('span'), hit = document.createElement('button');
+    box.className = 'pk';
+    hit.type = 'button';
+    hit.className = 'pk-hit';
+    hit.setAttribute('aria-haspopup', 'dialog');
+    var name = pickName(sel);
+    var label = function () {
+      var o = sel.options[sel.selectedIndex];
+      hit.setAttribute('aria-label', name + (o ? ': ' + o.textContent : ''));
+    };
+    sel.parentNode.insertBefore(box, sel);
+    box.appendChild(sel);
+    box.appendChild(hit);
+    label();
+    hit.addEventListener('focus', label);
+    hit.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!sel.disabled) openPick(sel, name);
+    });
+  }
+
+  function openPick(sel, name) {
+    var d = $('pick'), list = $('pick-list');
+    if (!d || typeof d.showModal !== 'function') { logError('Auswahlfenster', new Error('dialog wird nicht unterstützt')); return; }
+    if (d.open) return;
+    $('pick-title').textContent = name;
+    list.textContent = '';
+    Array.prototype.forEach.call(sel.options, function (o, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick-opt';
+      b.textContent = o.textContent;
+      b.disabled = o.disabled;
+      if (i === sel.selectedIndex) b.setAttribute('aria-current', 'true');
+      b.addEventListener('click', function () {
+        d.close();
+        // Die Ansicht kann sich inzwischen neu aufgebaut haben.
+        var live = sel.isConnected ? sel : (sel.id ? $(sel.id) : null);
+        if (!live) { toast('Ansicht wurde aktualisiert. Bitte nochmal wählen.', 'bad'); return; }
+        if (live.value === o.value) return;
+        live.value = o.value;
+        live.dispatchEvent(new Event('input', { bubbles: true }));
+        live.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      list.appendChild(b);
+    });
+    d.showModal();
+    placePick(d, sel.closest('.pk') || sel);
+    var cur = list.querySelector('[aria-current]');
+    if (cur) cur.focus();
+  }
+
+  // Wie das iOS-Menü: direkt am Feld, bei wenig Platz nach oben.
+  function placePick(d, field) {
+    var r = field.getBoundingClientRect(), edge = 10;
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    d.style.width = Math.min(vw - 2 * edge, Math.max(250, r.width)) + 'px';
+    var w = d.offsetWidth, h = d.offsetHeight;
+    var left = Math.max(edge, Math.min(r.left, vw - w - edge));
+    var up = r.top + h > vh - edge && r.bottom - h >= edge;
+    var top = up ? r.bottom - h : Math.max(edge, Math.min(r.top, vh - h - edge));
+    d.style.left = left + 'px';
+    d.style.top = top + 'px';
+    d.style.transformOrigin = (r.left + r.width / 2 - left) + 'px ' + (up ? '100%' : '0');
+  }
+
+  function initPick() {
+    var d = $('pick');
+    if (!d) return;
+    d.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === d) d.close(); });
+    d.addEventListener('keydown', function (e) { e.stopPropagation(); });
+    window.addEventListener('resize', function () { if (d.open) d.close(); });
+    var scan = function () { Array.prototype.forEach.call(document.querySelectorAll('select:not([data-pk])'), wrapSelect); };
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+    scan();
+  }
+
   /* ---------- Karte ---------- */
+  var MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+  var MAP_LIBS = [
+    'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js',
+    'https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'
+  ];
+  var MAP_CSS = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css';
+  var mapLibs = null;
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = function () { s.remove(); reject(new Error('Nicht geladen: ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function loadMapLibs() {
+    if (mapLibs) return mapLibs;
+    var css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = MAP_CSS;
+    document.head.appendChild(css);
+    mapLibs = loadScript(MAP_LIBS[0]).then(function () { return loadScript(MAP_LIBS[1]); });
+    mapLibs.catch(function () { mapLibs = null; });
+    return mapLibs;
+  }
+
+  // Helle Vektorkarte; wenn sie nicht geht, die einfache OpenStreetMap-Karte.
+  function addBaseMap(m) {
+    var done = false;
+    function raster(e) {
+      if (done || map !== m) return;
+      done = true;
+      logError('Vektorkarte, nutze Ersatzkarte', e);
+      window.L.tileLayer(TILES, { maxZoom: 19, attribution: '&copy; OpenStreetMap-Mitwirkende' }).addTo(m);
+    }
+    loadMapLibs().then(function () {
+      if (map !== m) return;
+      var layer = window.L.maplibreGL({ style: MAP_STYLE });
+      layer.addTo(m);
+      var gl = layer.getMaplibreMap(), loaded = false;
+      gl.once('load', function () { loaded = true; });
+      gl.on('error', function (ev) {
+        if (loaded) { logError('Vektorkarte', ev.error || ev); return; }
+        if (done || map !== m) return;
+        m.removeLayer(layer);
+        raster(ev.error || ev);
+      });
+      m.attributionControl.addAttribution('<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles · OSM');
+    }).catch(raster);
+  }
+
   function initMap() {
     var el = $('map');
     if (!el) return;
@@ -1834,9 +1977,10 @@
     }
     mapEl = el;
     mapFitted = false;
-    map = window.L.map(el, { zoomControl: false, worldCopyJump: true }).setView([51.1, 10.4], 5);
+    map = window.L.map(el, { zoomControl: false, worldCopyJump: true, maxZoom: 19 }).setView([51.1, 10.4], 5);
     window.L.control.zoom({ position: 'bottomright' }).addTo(map);
-    window.L.tileLayer(TILES, { maxZoom: 19, attribution: '&copy; OpenStreetMap-Mitwirkende' }).addTo(map);
+    map.attributionControl.setPrefix(false);
+    addBaseMap(map);
     markerLayer = window.L.layerGroup().addTo(map);
     updateMarkers();
     setTimeout(function () { if (map) map.invalidateSize(); }, 120);
@@ -4039,6 +4183,7 @@
     });
 
     initAsk();
+    initPick();
     initScrollAids();
     initSwipe();
     initSheetSwipe();
