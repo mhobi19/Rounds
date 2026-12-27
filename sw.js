@@ -1,15 +1,13 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v71';
+var VERSION = 'runde-v72';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
-  './', 'index.html', 'app.js', 'tutorial.js', 'developer.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'push-key.js',
+  './', 'index.html', 'app.js', 'tutorial.js', 'developer.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'push-key.js', 'supabase.js', 'leaflet.js',
   'stories-core.js', 'stories-ui.js', 'stories.css', 'manifest.webmanifest',
   'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'og.jpg', 'datenschutz.html', 'impressum.html'
 ];
 var LIBS = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
-  'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
   'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js',
   'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css',

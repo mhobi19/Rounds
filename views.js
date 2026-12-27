@@ -355,6 +355,7 @@
     }
     return head + hero + chart + '<section class="adm-list">' +
       line('Getränke, 7 Tage', Logic.money(a.drinks_7d)) + line('Getränke gesamt', Logic.money(a.drinks)) + line('Neue Konten, 7 Tage', Logic.money(a.new_7d)) +
+      (a.photo_bytes == null ? '' : line('Fotos gespeichert', Logic.money(a.photos)) + line('Speicher von 1 GB', Math.round(a.photo_bytes / 1048576) + ' MB')) +
       line('Als App installiert', Logic.money(a.installed)) + line('Rang-Käufe', Logic.money(a.purchases)) + line('Ausgegebene Credits', Logic.money(a.spent)) + '</section></div>';
   }
 
@@ -702,13 +703,24 @@
       return '<div class="stack">' + modeSeg + emptyBlock(['bier', 'sekt', 'cocktail'], 'Noch keine Getränke.', 'Das erste geht aufs Haus: Plus antippen.') + '</div>';
     }
     var todayDay = Logic.partyDay(state.now || new Date());
+    var feed = state.feed && state.feed.gid === gidNow ? state.feed : { days: [], open: {} };
+    var newest = list.length ? list[0].party_day : null;
+    var head = function (day) { return '<div class="dh"><span>' + esc(Logic.dayLabel(day, todayDay)) + '</span></div>'; };
     var lastDay = null;
-    var items = list.map(function (d) {
-      var head = d.party_day !== lastDay ? '<div class="dh"><span>' + esc(Logic.dayLabel(d.party_day, todayDay)) + '</span></div>' : '';
+    var shown = feed.days.length ? list.filter(function (d) { return d.party_day === newest; }) : list;
+    var items = shown.map(function (d) {
+      var h = d.party_day !== lastDay ? head(d.party_day) : '';
       lastDay = d.party_day;
-      return head + feedItem(d, state);
+      return h + feedItem(d, state);
     }).join('');
-    return '<div class="stack feed">' + modeSeg + pend.map(pendingCard).join('') + items +
+    var older = feed.days.filter(function (x) { return newest && x.day < newest; }).map(function (x) {
+      var rows = feed.open[x.day];
+      var row = '<button type="button" class="dayrow" data-action="feed-day" data-day="' + esc(x.day) + '" aria-expanded="' + (x.day in feed.open) + '">' +
+        '<span>' + esc(Logic.dayLabel(x.day, todayDay)) + '</span><span>' + x.n + (x.n === 1 ? ' Getränk' : ' Getränke') + '</span></button>';
+      if (!(x.day in feed.open)) return row;
+      return row + (rows ? rows.map(function (d) { return feedItem(d, state); }).join('') : '<p class="tiny muted center">Wird geladen …</p>');
+    }).join('');
+    return '<div class="stack feed">' + modeSeg + pend.map(pendingCard).join('') + items + older +
       '<p class="tiny muted center">Zweifelst du ein Foto an, tippe auf die Flagge. Mit genug Meldungen zählt das Getränk nicht.</p></div>';
   }
 

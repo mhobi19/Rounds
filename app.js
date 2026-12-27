@@ -125,7 +125,7 @@
     if (/only request this after/i.test(m)) return 'Bitte eine Minute warten und dann noch einmal versuchen.';
     if (/unable to validate email|invalid email/i.test(m)) return 'Diese E-Mail-Adresse ist ungültig.';
     if (/email rate limit|rate limit|too many/i.test(m)) return 'Zu viele Versuche. Bitte kurz warten.';
-    if (/row-level security|violates row/i.test(m)) return 'Keine Berechtigung (Foto-Speicher oder Gruppe). Prüfe die Datenbank-Einrichtung.';
+    if (/row-level security|violates row/i.test(m)) return 'Abgelehnt. Entweder 40 Fotos in 24 Stunden erreicht oder du bist nicht mehr in der Gruppe.';
     if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Keine Verbindung. Bitte Internet prüfen.';
     if (/jwt expired/i.test(m)) return 'Sitzung abgelaufen. Bitte neu anmelden.';
     if (/could not find the function|schema cache/i.test(m)) return 'Die Datenbank ist noch nicht aktualisiert. Die neueste migration_paket-Datei im Supabase SQL-Editor ausführen.';
@@ -530,7 +530,10 @@
 
   async function sendDrink(item) {
     var up = await sb.storage.from(BUCKET).upload(item.path, item.blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
-    if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) throw up.error;
+    if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) {
+      if (/row-level security/i.test(String(up.error.message))) throw new Error('Foto abgelehnt: 40 Fotos in 24 Stunden erreicht, oder du bist nicht mehr in der Gruppe.');
+      throw up.error;
+    }
     var args = {
       p_group: item.groupId,
       p_category: item.drink.category,
@@ -949,7 +952,7 @@
   }
 
   function findDrinkByPath(path) {
-    var lists = [state.drinks, state.galDrinks, state.mapDrinks];
+    var lists = [state.drinks, state.galDrinks, state.mapDrinks].concat(Object.values((state.feed && state.feed.open) || {}));
     for (var i = 0; i < lists.length; i++) {
       var l = lists[i] || [];
       for (var j = 0; j < l.length; j++) if (l[j].photo_path === path) return l[j];
@@ -1164,6 +1167,7 @@
       loadGroupImage().catch(function (e) { logError('Gruppenbild', e); });
       var first = state.loadedGroup !== gid;
       state.loadedGroup = gid;
+      loadFeedDays(gid).catch(function (e) { logError('Verlauf: ältere Abende', e); });
       render(!!soft && !first);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
       if (window.RoundsTutorial && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
@@ -1174,6 +1178,43 @@
       if (!soft) toast(humanError(e), 'bad');
       if (token === state.loadToken && state.loadedGroup !== gid) { state.loadedGroup = gid; render(false); }
     }
+  }
+
+  /* Ältere Abende: erst nur Datum und Anzahl, Fotos beim Antippen */
+  async function loadFeedDays(gid) {
+    var count = {};
+    for (var from = 0; from < 20000; from += 1000) {
+      var r = await sb.from('drinks').select('party_day').eq('group_id', gid).order('party_day', { ascending: false }).order('id').range(from, from + 999);
+      if (r.error) throw r.error;
+      (r.data || []).forEach(function (x) { count[x.party_day] = (count[x.party_day] || 0) + 1; });
+      if ((r.data || []).length < 1000) break;
+    }
+    if (!state.group || state.group.id !== gid) return;
+    var open = state.feed && state.feed.gid === gid ? state.feed.open : {};
+    state.feed = { gid: gid, days: Object.keys(count).sort().reverse().map(function (d) { return { day: d, n: count[d] }; }), open: open };
+    await Promise.all(Object.keys(open).map(loadFeedDay));
+    if (state.tab === 'feed' && state.feedMode !== 'gallery') render(true);
+  }
+
+  async function loadFeedDay(day) {
+    var feed = state.feed;
+    var r = await sb.from('drinks').select(DRINK_COLS).eq('group_id', feed.gid).eq('party_day', day).order('created_at', { ascending: false }).limit(300);
+    if (r.error) throw r.error;
+    if (state.feed && state.feed.gid === feed.gid && day in state.feed.open) state.feed.open[day] = r.data || [];
+  }
+
+  async function toggleFeedDay(day) {
+    var feed = state.feed;
+    if (!feed) return;
+    if (day in feed.open) { delete feed.open[day]; render(true); return; }
+    feed.open[day] = null;
+    render(true);
+    try { await loadFeedDay(day); } catch (e) {
+      logError('Abend laden', e);
+      delete state.feed.open[day];
+      toast(humanError(e), 'bad');
+    }
+    if (state.tab === 'feed') render(true);
   }
 
   async function loadBoard() {
@@ -4197,6 +4238,7 @@
       render(false);
       if (state.feedMode === 'gallery') loadGallery();
     },
+    'feed-day': function (t) { return toggleFeedDay(t.getAttribute('data-day')); },
     'reload-gallery': function () { state.galError = null; state.galDrinks = null; render(true); loadGallery(); },
     'gal-day': function (t) { state.galDay = t.getAttribute('data-day'); render(false); },
     'gal-open': function (t) { gal.list = galItems(); openGal(parseInt(t.getAttribute('data-i'), 10)); },

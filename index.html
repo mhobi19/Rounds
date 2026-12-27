@@ -480,6 +480,10 @@ a.btn{text-decoration:none}
 @keyframes podgrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 
 /* Verlauf: Foto im Mittelpunkt */
+.dayrow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--s1);color:var(--tx);font:inherit;font-weight:700;text-align:left;transition:transform .15s}
+.dayrow span:last-child{color:var(--mut);font-weight:500;font-variant-numeric:tabular-nums}
+.dayrow:active{transform:scale(.98)}
+.dayrow[aria-expanded="true"]{border-color:var(--mut)}
 .dh{display:flex;align-items:center;gap:12px;margin:6px 2px 0;color:var(--mut);font-size:14px;font-weight:700}
 .dh::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
 .post{border-radius:24px;box-shadow:0 14px 40px rgba(0,0,0,.35)}
@@ -1985,8 +1989,8 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   </form>
 </dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="supabase.js"></script>
+<script src="leaflet.js"></script>
 <script src="config.js"></script>
 <script src="push-key.js"></script>
 <script src="logic.js"></script>
