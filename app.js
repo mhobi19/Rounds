@@ -8,6 +8,8 @@
 
   var BUCKET = 'drink-photos';
   var REFRESH_MS = 30000;
+  var CONNECT_MS = 7000;
+  var reconnecting = false;
   var PHOTO_TTL_MS = 50 * 60 * 1000;
   var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,song_title,song_artist,song_url,song_art,song_start,song_len,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
@@ -91,6 +93,8 @@
   /* ---------- kleine Helfer ---------- */
   function bootMessage(text) {
     var b = $('boot');
+    b.className = '';
+    b.removeAttribute('aria-label');
     b.textContent = text;
     b.hidden = false;
   }
@@ -195,13 +199,7 @@
       } else if (cache && (!libOk || navigator.onLine === false)) {
         await enterOffline(cache);
       } else {
-        var res = await Promise.race([
-          sb.auth.getSession(),
-          new Promise(function (_, rej) { setTimeout(function () { rej(new Error('Failed to fetch (Zeitüberschreitung)')); }, 6000); })
-        ]);
-        state.session = res.data && res.data.session;
-        if (state.session) { await enterApp(); }
-        else { showAuth(); }
+        await connect();
       }
     } catch (e) {
       logError('init', e);
@@ -228,10 +226,39 @@
       refreshGroupData(true);
     }, REFRESH_MS);
     setInterval(function () {
-      if (state.pending.some(function (i) { return !i.failed; })) {
-        if (state.offline && navigator.onLine !== false) leaveOffline(); else flushQueue(false);
-      }
+      if (state.offline) { if (!document.hidden && navigator.onLine !== false) leaveOffline(); }
+      else if (state.pending.some(function (i) { return !i.failed; })) flushQueue(false);
     }, 45000);
+  }
+
+  function withTimeout(promise, ms) {
+    var timer;
+    return Promise.race([
+      promise,
+      new Promise(function (_, rej) { timer = setTimeout(function () { rej(new Error('Failed to fetch (Zeitüberschreitung)')); }, ms); })
+    ]).finally(function () { clearTimeout(timer); });
+  }
+
+  async function readSession() {
+    var res = await withTimeout(sb.auth.getSession(), CONNECT_MS);
+    if (res.error && Logic.isNetworkError(res.error)) throw res.error;
+    return res.data && res.data.session;
+  }
+
+  /* Zwei Versuche, erst danach gilt die Verbindung als weg. */
+  async function connect() {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        state.session = await readSession();
+        if (state.session) await enterApp();
+        else showAuth();
+        return;
+      } catch (e) {
+        if (attempt >= 2 || navigator.onLine === false || !Logic.isNetworkError(e)) throw e;
+        logError('Verbinden, Versuch ' + attempt, e);
+        await new Promise(function (done) { setTimeout(done, 3000); });
+      }
+    }
   }
 
   /* ---------- Anmeldung ---------- */
@@ -399,11 +426,11 @@
 
   async function enterApp() {
     state.uid = state.session.user.id;
-    var p = await sb.from('profiles').select('id,display_name').eq('id', state.uid).maybeSingle();
+    var p = await withTimeout(sb.from('profiles').select('id,display_name').eq('id', state.uid).maybeSingle(), CONNECT_MS);
     if (p.error) throw p.error;
     if (!p.data) throw new Error('Profil nicht gefunden. Prüfe, ob schema.sql komplett gelaufen ist.');
     state.profile = p.data;
-    await loadGroups();
+    await withTimeout(loadGroups(), CONNECT_MS);
     var saved = null;
     try { saved = localStorage.getItem('runde_group'); } catch (e) { logError('localStorage lesen', e); }
     state.group = state.groups.filter(function (g) { return g.id === saved; })[0] || state.groups[0] || null;
@@ -473,15 +500,18 @@
 
   async function leaveOffline() {
     if (!sb) { state.offline = true; return; }
+    if (reconnecting) return;
+    reconnecting = true;
     try {
-      var r = await sb.auth.getSession();
-      state.session = r.data && r.data.session;
+      state.session = await readSession();
       state.offline = false;
       if (!state.session) { showAuth(); return; }
       await enterApp();
     } catch (e) {
       logError('Wieder online', e);
       state.offline = true;
+    } finally {
+      reconnecting = false;
     }
   }
 
@@ -1514,7 +1544,7 @@
   function tabHtml(tab) {
     if (tab === 'admin') return Views.adminView(state);
     var html;
-    var waiting = (tab === 'rank' || tab === 'feed') && !state.offline && state.group && state.loadedGroup !== state.group.id;
+    var waiting = (tab === 'rank' || tab === 'feed' || tab === 'group') && !state.offline && state.group && state.loadedGroup !== state.group.id;
     if (waiting) return Views.pendingBar(state) + Views.skeletonView(tab);
     if (tab === 'feed') html = Views.feedView(state);
     else if (tab === 'group') html = Views.groupView(state);

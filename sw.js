@@ -1,5 +1,5 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v65';
+var VERSION = 'runde-v66';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
@@ -18,11 +18,11 @@ var LIBS = [
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE_NAME).then(function (c) {
     var optional = ['config.js'].concat(LIBS).map(function (u) {
-      return fetch(u, { mode: u.indexOf('https:') === 0 ? 'no-cors' : 'same-origin' })
+      return fetch(u, { mode: u.indexOf('https:') === 0 ? 'no-cors' : 'same-origin', cache: 'reload' })
         .then(function (r) { if (r.ok || r.type === 'opaque') return c.put(u, r); })
         .catch(function () {});
     });
-    return Promise.all([c.addAll(SHELL)].concat(optional));
+    return Promise.all([c.addAll(SHELL.map(function (u) { return new Request(u, { cache: 'reload' }); }))].concat(optional));
   }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
@@ -32,6 +32,7 @@ self.addEventListener('activate', function (e) {
     }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
+// Gespeicherte App sofort liefern. Neues kommt über eine neue VERSION und gilt ab dem nächsten Öffnen.
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
@@ -40,17 +41,18 @@ self.addEventListener('fetch', function (e) {
   var local = url.origin === self.location.origin && url.pathname.indexOf(SCOPE) === 0;
   if (!lib && !local) return;
   var relative = local ? url.pathname.slice(SCOPE.length) : '';
-  if (!lib && !req.mode.match(/^navigate$/) && SHELL.indexOf(relative) === -1 && relative !== 'config.js') return;
+  var shell = lib || relative === '' || relative === 'config.js' || SHELL.indexOf(relative) !== -1;
+  if (!shell && req.mode !== 'navigate') return;
   e.respondWith(caches.open(CACHE_NAME).then(function (c) {
-    return fetch(req, { cache: 'no-cache' }).then(function (res) {
-      if (res.ok || res.type === 'opaque') c.put(req, res.clone()).catch(function () {});
-      return res;
-    }).catch(function () {
-      return c.match(req).then(function (hit) {
-        if (hit) return hit;
-        if (req.mode === 'navigate') return c.match('index.html');
-        return Response.error();
+    function net() {
+      return fetch(req, { cache: 'no-cache' }).then(function (res) {
+        if (res.ok || res.type === 'opaque') c.put(req, res.clone()).catch(function () {});
+        return res;
       });
+    }
+    if (shell) return c.match(req, { ignoreSearch: local }).then(function (hit) { return hit || net(); });
+    return net().catch(function () {
+      return c.match(req).then(function (hit) { return hit || c.match('index.html'); });
     });
   }));
 });
