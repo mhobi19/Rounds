@@ -1795,6 +1795,28 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
 .lb-close:active{transform:scale(.94)}
 .lb-close:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
 .leaflet-popup-scrolled{border:0!important;overscroll-behavior:contain}
+.gban{position:relative;flex:none;height:168px;border-radius:22px;overflow:hidden;border:1px solid rgba(240,184,90,.55);background:linear-gradient(150deg,color-mix(in oklch,var(--c) 55%,#12080d),#2a0f1a 75%)}
+.gban-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.gban-init{position:absolute;right:16px;top:-14px;font-size:150px;font-weight:800;line-height:1.2;opacity:.14}
+.gban::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 25%,rgba(18,8,13,.9))}
+.gban-t{position:absolute;left:16px;right:16px;bottom:14px;z-index:1}
+.gban h2{margin:0;font-size:30px;line-height:1.15;letter-spacing:-.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gban-m{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px}
+.gban .avs{display:flex}.gban .avs .av{margin:0 -4px 0 0}
+.chatcard .ic:last-child{width:18px;height:18px;color:var(--mut);transform:rotate(-90deg)}
+.chatcard{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;text-align:left;color:inherit;font:inherit;border-radius:18px;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+.chatcard .ic{flex:none;width:22px;height:22px;color:var(--gold)}
+.chatcard.new{border-color:rgba(240,184,90,.55)}
+.chatcard-t{flex:1;min-width:0}.chatcard-t b{display:block}
+.chatcard-t small{display:block;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatcard em{font-style:normal;font-weight:700;font-size:12px;min-width:22px;height:22px;border-radius:99px;display:grid;place-items:center;background:var(--gold);color:#2a1706}
+.chatcard:active,.cev-p:active{transform:scale(.97)}
+.cev{display:flex;align-items:center;gap:10px;margin:8px 0;padding:9px 12px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.04);font-size:13px}
+.cev-t{flex:1;min-width:0}.cev-t small{display:block;color:var(--mut)}
+.cev-p{font:inherit;color:var(--gold);background:transparent;border:1px solid rgba(240,184,90,.5);border-radius:99px;padding:6px 12px}
+.cev-p[aria-pressed="true"]{background:var(--gold);color:#2a1706}
+.chat-quick{display:flex;gap:6px;overflow-x:auto;flex:none;padding:6px 14px}
+.chat-quick .chip{flex:none;font-size:13px}
 </style>
 </head>
 <body>
@@ -1943,6 +1965,7 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.js"></script>
+<script src="push-key.js"></script>
 <script src="logic.js"></script>
 <script src="bg.js"></script>
 <script src="views.js"></script>

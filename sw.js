@@ -1,9 +1,9 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v66';
+var VERSION = 'runde-v67';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
-  './', 'index.html', 'app.js', 'tutorial.js', 'developer.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js',
+  './', 'index.html', 'app.js', 'tutorial.js', 'developer.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'push-key.js',
   'stories-core.js', 'stories-ui.js', 'stories.css', 'manifest.webmanifest',
   'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'og.jpg', 'datenschutz.html', 'impressum.html'
 ];
@@ -54,5 +54,16 @@ self.addEventListener('fetch', function (e) {
     return net().catch(function () {
       return c.match(req).then(function (hit) { return hit || c.match('index.html'); });
     });
+  }));
+});
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data.json(); } catch (err) { console.error('Push lesen', err); }
+  e.waitUntil(self.registration.showNotification(d.title || 'Rounds', { body: d.body || 'Neues in deiner Gruppe', tag: d.tag, icon: 'icon-192.png', badge: 'icon-192.png' }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(function (list) {
+    return list.length ? list[0].focus() : self.clients.openWindow(self.registration.scope);
   }));
 });

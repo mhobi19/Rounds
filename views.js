@@ -365,10 +365,34 @@
       (mode === 'stats' ? 'Zur Rangliste' : 'Statistik') + '</button></div>';
   }
 
+  function groupImage(state) {
+    var g = state.group;
+    var hit = g && g.image_path && state.groupImg && state.groupImg[g.image_path];
+    return hit ? '<img class="gban-img" src="' + esc(hit.url) + '" alt="">' : '';
+  }
+
+  function groupBanner(state) {
+    var g = state.group;
+    if (!g) return '';
+    var ms = sortedMembers(state);
+    return '<div class="gban" style="--c:' + Logic.colorFor(g.id) + '">' + (groupImage(state) || '<span class="gban-init" aria-hidden="true">' + esc(Logic.initial(g.name)) + '</span>') +
+      '<div class="gban-t"><h2>' + esc(g.name) + '</h2><div class="gban-m"><span class="avs">' + ms.slice(0, 5).map(function (m) {
+        return '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>';
+      }).join('') + '</span>' + (ms.length ? '<span>' + ms.length + (ms.length === 1 ? ' Mitglied' : ' Mitglieder') + '</span>' : '') + '</div></div></div>';
+  }
+
+  function chatCard(state) {
+    if (!state.group) return '';
+    var m = state.lastMsg, n = state.unread || 0;
+    return '<button type="button" class="chatcard' + (n ? ' new' : '') + '" data-action="open-chat">' + icon('chat') +
+      '<span class="chatcard-t"><b>' + esc(m ? m.name : 'Gruppenchat') + '</b><small>' + esc(m ? m.body : 'Schreib, wer heute dabei ist') + '</small></span>' +
+      (n ? '<em>' + (n > 99 ? '99+' : n) + '</em>' : '') + icon('chevron') + '</button>';
+  }
+
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + usageCard(state) + shopCard(state) + periodRow(state, 'board') + wrappedBanner(state) + tonightCard(state);
+    var html = '<div class="stack">' + groupBanner(state) + chatCard(state) + usageCard(state) + shopCard(state) + periodRow(state, 'board') + wrappedBanner(state) + tonightCard(state);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -770,10 +794,7 @@
     var canInstall = state.installMode && state.installMode !== 'none';
     var names = members.slice(0, 2).map(memberName).join(', ') + (members.length > 2 ? ' und ' + (members.length - 2) + ' weitere' : '');
 
-    var hero = '<div class="gh"><div class="gh-top">' +
-      '<span class="gh-av" style="--c:' + Logic.colorFor(g.id) + '">' + esc(Logic.initial(g.name)) + '</span>' +
-      '<div class="gh-t"><h2 class="gh-name">' + esc(g.name) + '</h2>' +
-      '<span class="gh-meta">' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + (isAdmin ? ' · du bist Admin' : '') + '</span></div></div></div>';
+    var hero = groupBanner(state);
 
     var code = '<div class="coderow"><div class="coderow-t"><span class="coderow-l">Einladungscode</span>' +
       '<span class="coderow-c">' + esc(g.invite_code) + '</span></div>' +
@@ -888,6 +909,9 @@
             '<input name="name" type="text" maxlength="40" value="' + esc(g.name) + '" aria-label="Neuer Gruppenname">' +
             '<button class="btn" type="submit">Speichern</button>' +
           '</form><p class="msg" id="rename-msg" role="alert"></p></section>' +
+        '<section class="gsec"><h3>Gruppenbild</h3>' +
+          '<label class="btn wide">Bild wählen<input id="group-image" type="file" accept="image/*" hidden></label>' +
+          '<p class="tiny muted">Alle Mitglieder sehen das Bild.</p></section>' +
         '<section class="gsec"><h3>Limits pro Abend</h3>' +
           '<form id="limits-form" class="limits-form" novalidate>' +
             '<label>Punkte-Limit<input name="points" type="text" inputmode="decimal" value="' + esc(lpTxt) + '" placeholder="kein Limit"></label>' +
@@ -930,6 +954,10 @@
             '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
 
         '</section>' +
+        '<section class="gsec"><h3>Mitteilungen</h3>' +
+          sw('Neue Chat-Nachrichten', 'data-push="chat"', !!(state.push && state.push.chat)) +
+          sw('Neue Getränke', 'data-push="drinks"', !!(state.push && state.push.drinks)) +
+          '<p class="tiny muted">Gilt für dieses Gerät. Am iPhone nur in der App vom Home-Bildschirm.</p></section>' +
         bgPicker(prefs) +
         '<p class="msg" id="group-msg" role="alert"></p>' +
         '<section class="gsec"><h3>Konto</h3>' +
@@ -1317,13 +1345,37 @@
     if (!cv.loaded) return '<p class="chat-note">Lädt…</p>';
     var out = '';
     if (cv.error) out += '<p class="msg chat-err" role="alert">' + esc(cv.error) + '</p>';
-    if (!cv.msgs.length) {
+    var drinks = cv.drinks || [];
+    if (!cv.msgs.length && !drinks.length) {
       if (cv.error) return out;
       return '<div class="chat-empty"><span class="chat-empty-ic">' + icon('chat') + '</span><b>Noch nichts geschrieben</b><small>Schreib die erste Nachricht an die Runde.</small></div>';
     }
     if (cv.hasMore) out += '<p class="chat-note">Angezeigt werden die letzten ' + cv.limit + ' Nachrichten.</p>';
     var lastDay = '', prev = null;
-    cv.msgs.forEach(function (m, i) {
+    var items = cv.msgs.map(function (m) { return { at: new Date(m.created_at).getTime(), m: m }; });
+    drinks.forEach(function (d) { items.push({ at: new Date(d.created_at).getTime(), d: d }); });
+    items.sort(function (x, y) { return x.at - y.at; });
+    var groups = [];
+    items.forEach(function (it) {
+      var g = groups[groups.length - 1];
+      if (it.d && g && g.d && g.d.user_id === it.d.user_id && it.at - g.at < 600000) { g.n++; g.d = it.d; g.at = it.at; return; }
+      groups.push({ at: it.at, m: it.m, d: it.d, n: 1 });
+    });
+    var mi = 0;
+    groups.forEach(function (it) {
+      if (it.d) {
+        var d = it.d, who = cv.names[d.user_id] || 'Jemand';
+        var dd = chatDay(d.created_at, cv.now);
+        if (dd !== lastDay) { out += '<div class="chat-day"><span>' + esc(dd) + '</span></div>'; lastDay = dd; }
+        var ch = (cv.cheers || []).filter(function (x) { return x.drink_id === d.id; });
+        var my = ch.some(function (x) { return x.user_id === cv.uid; });
+        out += '<div class="cev"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(who)) + '</span>' +
+          '<span class="cev-t"><b>' + esc(who) + '</b>: ' + (it.n > 1 ? it.n + ' Getränke, zuletzt ' : '') + esc(d.name) + '<small>' + esc(Logic.clock(d.created_at)) + ' Uhr</small></span>' +
+          '<button type="button" class="cev-p" data-action="chat-cheer" data-id="' + esc(d.id) + '" aria-pressed="' + my + '">Prost' + (ch.length ? ' ' + ch.length : '') + '</button></div>';
+        prev = null;
+        return;
+      }
+      var m = it.m, i = mi++;
       var day = chatDay(m.created_at, cv.now);
       if (day !== lastDay) { out += '<div class="chat-day"><span>' + esc(day) + '</span></div>'; lastDay = day; prev = null; }
       var next = cv.msgs[i + 1];
@@ -1353,6 +1405,7 @@
         meta + act + '</div></div>';
       prev = m;
     });
+    if (cv.pushAsk) out += '<button type="button" class="btn ghost wide" data-action="push-chat-on">Bei neuen Nachrichten benachrichtigen</button>';
     return out;
   }
 
@@ -1360,6 +1413,9 @@
     return '<div class="sheet-card chat-card" role="dialog" aria-modal="true" aria-label="Chat">' +
       '<header class="sheet-head"><h2>Chat<span class="chat-grp">' + esc(cv.group) + '</span></h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
       '<div class="chat-list" id="chat-list">' + chatListView(cv) + '</div>' +
+      '<div class="chat-quick">' + ['Wer kommt heute?', 'Bin dabei', 'Wo seid ihr?'].map(function (q) {
+        return '<button type="button" class="chip" data-action="chat-quick" data-text="' + q + '">' + q + '</button>';
+      }).join('') + '</div>' +
       '<div class="chat-compose"><textarea id="chat-input" rows="1" maxlength="500" placeholder="Nachricht schreiben" enterkeyhint="send" aria-label="Nachricht"></textarea>' +
         '<button type="button" class="btn primary chat-send" data-action="chat-send" aria-label="Senden">' + icon('send') + '</button></div>' +
       '<p class="tiny muted chat-foot"><span>Nicht verschlüsselt. Der Admin kann Nachrichten löschen.</span><span id="chat-count"></span></p>' +

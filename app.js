@@ -446,13 +446,16 @@
   }
 
   async function loadGroups() {
-    var r = await sb.from('group_members')
-      .select('role,groups(id,name,invite_code,daily_limit,alcohol_limit_g,streak_on)')
-      .eq('user_id', state.uid);
+    var cols = 'id,name,invite_code,daily_limit,alcohol_limit_g,streak_on';
+    var r = await sb.from('group_members').select('role,groups(' + cols + ',image_path)').eq('user_id', state.uid);
+    if (r.error && /image_path/.test(String(r.error.message))) {
+      logError('Gruppenbild: migration_paket47.sql fehlt', r.error);
+      r = await sb.from('group_members').select('role,groups(' + cols + ')').eq('user_id', state.uid);
+    }
     if (r.error) throw r.error;
     state.groups = (r.data || []).filter(function (x) { return x.groups; }).map(function (x) {
       var g = x.groups;
-      return { id: g.id, name: g.name, invite_code: g.invite_code, daily_limit: g.daily_limit, alcohol_limit_g: g.alcohol_limit_g, streak_on: !!g.streak_on, role: x.role };
+      return { id: g.id, name: g.name, invite_code: g.invite_code, daily_limit: g.daily_limit, alcohol_limit_g: g.alcohol_limit_g, streak_on: !!g.streak_on, image_path: g.image_path || null, role: x.role };
     });
     state.groups.sort(function (a, b) { return a.name.localeCompare(b.name, 'de'); });
     if (state.group) {
@@ -991,6 +994,7 @@
     state.today = { points: 0, grams: 0, count: 0 };
     if (state.chat) closeSheet();
     state.unread = 0;
+    state.lastMsg = null;
     renderGroupSelect();
     render(false);
     await refreshGroupData(false);
@@ -1157,6 +1161,7 @@
       if (state.usageAsked !== state.uid) { state.usageAsked = state.uid; initUsage().catch(function (e) { logError('Nutzung laden', e); }); }
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       state.now = now;
+      loadGroupImage().catch(function (e) { logError('Gruppenbild', e); });
       var first = state.loadedGroup !== gid;
       state.loadedGroup = gid;
       render(!!soft && !first);
@@ -1478,6 +1483,7 @@
     showSheet(s);
     document.body.style.overflow = 'hidden';
     paintBgThumbs(s);
+    if (kind === 'profile') loadPush().catch(function (e) { logError('Push laden', e); });
   }
 
   function refreshGroupSheet() {
@@ -2282,6 +2288,140 @@
       state.unread = r.count || 0;
     }
     updateChatBadge();
+    var l = await sb.from('messages').select('user_id,body,created_at').eq('group_id', gid).order('created_at', { ascending: false }).limit(1);
+    if (!state.group || state.group.id !== gid) return;
+    if (l.error) { logError('Chat: letzte Nachricht', l.error); return; }
+    var m = l.data && l.data[0];
+    var who = m && (state.members || []).filter(function (x) { return x.user_id === m.user_id; })[0];
+    var next = m ? { name: who && who.profiles ? who.profiles.display_name : 'Jemand', body: m.body } : null;
+    var changed = JSON.stringify([state.lastMsg, state.shownUnread]) !== JSON.stringify([next, state.unread]);
+    state.lastMsg = next;
+    state.shownUnread = state.unread;
+    if (changed && state.tab === 'rank') render(true);
+  }
+
+  async function loadGroupImage() {
+    var g = state.group;
+    if (!g || !g.image_path) return;
+    state.groupImg = state.groupImg || {};
+    var have = state.groupImg[g.image_path];
+    if (have && Date.now() - have.t < PHOTO_TTL_MS) return;
+    var r = await sb.storage.from(BUCKET).createSignedUrl(g.image_path, 3600);
+    if (r.error) throw r.error;
+    state.groupImg[g.image_path] = { url: r.data.signedUrl, t: Date.now() };
+    render(true);
+    refreshGroupSheet();
+  }
+
+  async function setGroupImage(file) {
+    var g = state.group;
+    if (!g || !file) return;
+    if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
+    var img = await createImageBitmap(file);
+    var k = Math.min(1, 1200 / Math.max(img.width, img.height));
+    var c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    var blob = await new Promise(function (ok, no) { c.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.8); });
+    var path = g.id + '/' + state.uid + '/group-' + Date.now() + '.jpg';
+    var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    var r = await sb.rpc('set_group_image', { p_group: g.id, p_path: path });
+    if (r.error) throw r.error;
+    var old = g.image_path;
+    g.image_path = path;
+    if (old) {
+      var del = await sb.storage.from(BUCKET).remove([old]);
+      if (del.error) logError('Altes Gruppenbild löschen', del.error);
+    }
+    saveCache();
+    toast('Gruppenbild gespeichert.', 'good');
+    await loadGroupImage();
+  }
+
+  /* ---------- Push ---------- */
+  function pushSupported() {
+    return !!(window.ROUNDS_PUSH_KEY && 'serviceWorker' in navigator && 'PushManager' in window && window.Notification);
+  }
+
+  async function pushSubscription() {
+    if (!pushSupported()) return null;
+    var reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+
+  async function loadPush() {
+    var next = { chat: false, drinks: false };
+    var s = await pushSubscription();
+    if (s && Notification.permission === 'granted') {
+      var r = await sb.rpc('get_push', { p_endpoint: s.endpoint });
+      if (r.error) throw r.error;
+      if (r.data) next = r.data;
+    }
+    state.push = next;
+    refreshGroupSheet();
+    if (state.chat) renderChatList(false);
+  }
+
+  async function setPush(kind, on) {
+    if (!pushSupported()) { toast('Push geht hier nicht. Am iPhone: Rounds vom Home-Bildschirm öffnen.', 'bad', 6000); return; }
+    var next = { chat: !!(state.push && state.push.chat), drinks: !!(state.push && state.push.drinks) };
+    next[kind] = on;
+    if (on && (await Notification.requestPermission()) !== 'granted') {
+      toast('Mitteilungen sind blockiert. In den Geräte-Einstellungen für Rounds erlauben.', 'bad', 6000);
+      return;
+    }
+    var reg = await navigator.serviceWorker.ready;
+    var s = await reg.pushManager.getSubscription();
+    if (!next.chat && !next.drinks) {
+      if (s) {
+        var d = await sb.rpc('drop_push', { p_endpoint: s.endpoint });
+        if (d.error) throw d.error;
+        await s.unsubscribe();
+      }
+    } else {
+      if (!s) {
+        var raw = atob(window.ROUNDS_PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/'));
+        var key = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) key[i] = raw.charCodeAt(i);
+        s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      var j = s.toJSON();
+      var r = await sb.rpc('save_push', { p_endpoint: s.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_chat: next.chat, p_drinks: next.drinks });
+      if (r.error) throw r.error;
+    }
+    state.push = next;
+    toast('Gespeichert.', 'good');
+  }
+
+  async function stopPush() {
+    var s = await pushSubscription();
+    if (!s) return;
+    var r = await sb.rpc('drop_push', { p_endpoint: s.endpoint });
+    if (r.error) logError('Push abmelden', r.error);
+    await s.unsubscribe();
+    state.push = null;
+  }
+
+  function firePush(group, kind, id) {
+    if (!window.ROUNDS_PUSH_KEY) return;
+    sb.functions.invoke('push-send', { body: { group: group, kind: kind, id: id || null } })
+      .then(function (r) { if (r.error) logError('Push senden', r.error); })
+      .catch(function (e) { logError('Push senden', e); });
+  }
+
+  async function loadChatEvents(c) {
+    var since = c.msgs.length ? c.msgs[0].created_at : new Date(Date.now() - 86400000).toISOString();
+    var r = await sb.from('drinks').select('id,user_id,name,volume_ml,created_at').eq('group_id', c.gid)
+      .gte('created_at', since).order('created_at', { ascending: false }).limit(30);
+    if (r.error) throw r.error;
+    var drinks = (r.data || []).slice().reverse();
+    var cheers = [];
+    if (drinks.length) {
+      var q = await sb.from('drink_cheers').select('drink_id,user_id').in('drink_id', drinks.map(function (d) { return d.id; }));
+      if (q.error) logError('Prost laden: migration_paket47.sql', q.error); else cheers = q.data || [];
+    }
+    return { drinks: drinks, cheers: cheers };
   }
 
   function chatViewData() {
@@ -2293,7 +2433,7 @@
     });
     return {
       group: state.group ? state.group.name : '', uid: state.uid, admin: admin, names: names, now: new Date(),
-      msgs: c.msgs, loaded: c.loaded, error: c.error, hasMore: c.hasMore, limit: CHAT_LIMIT, sel: c.sel
+      msgs: c.msgs, drinks: c.drinks, cheers: c.cheers, pushAsk: pushSupported() && !!state.push && !state.push.chat, loaded: c.loaded, error: c.error, hasMore: c.hasMore, limit: CHAT_LIMIT, sel: c.sel
     };
   }
 
@@ -2339,6 +2479,7 @@
     state.unread = 0;
     bindChatViewport(false);
     updateChatBadge();
+    checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
   }
 
   async function loadChat() {
@@ -2359,10 +2500,17 @@
       var ids = {};
       server.forEach(function (m) { ids[m.id] = true; });
       var local = c.msgs.filter(function (m) { return m.status && !ids[m.id]; });
-      var sig = server.map(function (m) { return m.id; }).join(',') + '|' + local.map(function (m) { return m.id + m.status; }).join(',') + '|' + (c.error || '') + '|' + c.sel;
+      var ev = { drinks: c.drinks || [], cheers: c.cheers || [] };
+      try {
+        ev = await loadChatEvents({ gid: c.gid, msgs: server });
+      } catch (e) { logError('Chat: Getränke laden', e); }
+      if (state.chat !== c) return;
+      var sig = JSON.stringify(ev) + server.map(function (m) { return m.id; }).join(',') + '|' + local.map(function (m) { return m.id + m.status; }).join(',') + '|' + (c.error || '') + '|' + c.sel;
       var first = !c.loaded;
       c.hasMore = rows.length >= CHAT_LIMIT;
       c.msgs = server.concat(local);
+      c.drinks = ev.drinks;
+      c.cheers = ev.cheers;
       c.error = null;
       c.loaded = true;
       var last = null;
@@ -2396,6 +2544,7 @@
     showSheet(s);
     document.body.style.overflow = 'hidden';
     bindChatViewport(true);
+    loadPush().catch(function (e) { logError('Push laden', e); });
     await loadChat();
     if (!state.chat || state.chat.gid !== gid) return;
     if (chatTimer) clearInterval(chatTimer);
@@ -2411,6 +2560,7 @@
       if (r.error) throw r.error;
       if (r.data && r.data.created_at) m.created_at = r.data.created_at;
       delete m.status;
+      firePush(c.gid, 'chat', m.id);
     } catch (e) {
       logError('Chat senden', e);
       m.status = 'failed';
@@ -3299,6 +3449,7 @@
     try {
       if (navigator.onLine === false || state.offline) throw new Error('offline');
       var res = await sendDrink(item);
+      firePush(item.groupId, 'drink');
       rememberRecent(item.drink);
       closeSheet();
       if (res.capped && Number(res.points) <= 0) {
@@ -3904,6 +4055,21 @@
     'cam-close': closeCameraOverlay,
     'cam-file': function () { fallbackInput().click(); },
     'open-chat': openChat,
+    'chat-quick': function (t) {
+      var c = state.chat; if (!c) return;
+      var m = { id: uuid(), user_id: state.uid, body: t.getAttribute('data-text'), created_at: new Date().toISOString(), status: 'sending' };
+      c.msgs.push(m);
+      return deliverChat(c, m);
+    },
+    'chat-cheer': async function (t) {
+      var r = await sb.rpc('toggle_cheer', { p_drink: t.getAttribute('data-id') });
+      if (r.error) throw r.error;
+      await loadChat();
+    },
+    'push-chat-on': async function () {
+      await setPush('chat', true);
+      if (state.chat) renderChatList(false);
+    },
     'chat-send': sendChat,
     'chat-select': function (t) {
       var c = state.chat; if (!c) return;
@@ -4133,6 +4299,7 @@
       toast('Dein Konto wurde gelöscht.', 'good', 5000);
     },
     'logout': async function () {
+      try { await stopPush(); } catch (e) { logError('Push abmelden', e); }
       var r = await sb.auth.signOut();
       if (r.error) logError('Abmelden', r.error);
       if (window.RoundsStories) window.RoundsStories.reset();
@@ -4393,6 +4560,18 @@
         setUsage(us.checked ? 'on' : 'off')
           .catch(function (err) { logError('Nutzung ändern', err); toast(humanError(err), 'bad'); })
           .then(function () { us.checked = state.usage === 'on'; });
+        return;
+      }
+      if (e.target.id === 'group-image') {
+        setGroupImage(e.target.files && e.target.files[0]).catch(function (err) { logError('Gruppenbild speichern', err); toast(humanError(err), 'bad', 6000); });
+        return;
+      }
+      if (e.target.getAttribute && e.target.getAttribute('data-push')) {
+        var sw = e.target;
+        var kind = sw.getAttribute('data-push');
+        setPush(kind, sw.checked)
+          .catch(function (err) { logError('Push ändern', err); toast(humanError(err), 'bad', 6000); })
+          .then(function () { sw.checked = !!(state.push && state.push[kind]); });
         return;
       }
       if (e.target.id === 'health-switch') { setHealth(e.target.checked ? 'on' : 'off'); return; }
