@@ -2323,14 +2323,19 @@
     $('crop-title').textContent = title;
     var base = Math.max(cv.width / img.width, cv.height / img.height);
     var x = 0.5, y = 0.5, last = null;
+    // Ganz herausgezogen passt das ganze Bild hinein, der Rest wird dunkel gefüllt.
+    zoom.min = Math.min(cv.width / img.width, cv.height / img.height) / base;
     zoom.value = 1;
+    cv.classList.toggle('fade', h === 150);
     function frame(target, k) {
       var sc = base * Number(zoom.value);
       var w = img.width * sc, h = img.height * sc;
-      var mx = (w - cv.width) / 2, my = (h - cv.height) / 2;
+      var mx = Math.max(0, (w - cv.width) / 2), my = Math.max(0, (h - cv.height) / 2);
       var cx = Math.max(-mx, Math.min(mx, (x - 0.5) * w)), cy = Math.max(-my, Math.min(my, (y - 0.5) * h));
       x = 0.5 + cx / w; y = 0.5 + cy / h;
-      target.drawImage(img, (-mx - cx) * k, (-my - cy) * k, w * k, h * k);
+      target.fillStyle = '#2a0f1a';
+      target.fillRect(0, 0, cv.width * k, cv.height * k);
+      target.drawImage(img, ((cv.width - w) / 2 - cx) * k, ((cv.height - h) / 2 - cy) * k, w * k, h * k);
     }
     function draw() { frame(ctx, 1); }
     cv.onpointerdown = function (e) { last = e; cv.setPointerCapture(e.pointerId); };
