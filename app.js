@@ -2307,16 +2307,20 @@
     state.groupImg = state.groupImg || {};
     var have = state.groupImg[g.image_path];
     if (have && Date.now() - have.t < PHOTO_TTL_MS) return;
-    var r = await sb.storage.from(BUCKET).createSignedUrl(g.image_path, 3600);
+    var r = await sb.storage.from(BUCKET).createSignedUrls([g.image_path, imageVariant(g.image_path, 'top')], 3600);
     if (r.error) throw r.error;
-    state.groupImg[g.image_path] = { url: r.data.signedUrl, t: Date.now() };
+    if (!r.data[0] || !r.data[0].signedUrl) throw new Error('Gruppenbild nicht gefunden');
+    state.groupImg[g.image_path] = { url: r.data[0].signedUrl, top: r.data[1] && r.data[1].signedUrl, t: Date.now() };
     render(true);
     refreshGroupSheet();
   }
 
-  // Ausschnitt 2:1 wählen: ziehen verschiebt, Regler vergrößert.
-  function cropImage(img) {
+  // Ausschnitt wählen (600 x h): ziehen verschiebt, Regler vergrößert.
+  function cropImage(img, h, title) {
     var dlg = $('crop'), cv = $('crop-canvas'), zoom = $('crop-zoom'), ctx = cv.getContext('2d');
+    cv.height = h;
+    cv.style.aspectRatio = '600 / ' + h;
+    $('crop-title').textContent = title;
     var base = Math.max(cv.width / img.width, cv.height / img.height);
     var x = 0.5, y = 0.5, last = null;
     zoom.value = 1;
@@ -2347,7 +2351,7 @@
       dlg.onclose = function () {
         if (dlg.returnValue !== 'ok') { ok(null); return; }
         var out = document.createElement('canvas');
-        out.width = 1200; out.height = 600;
+        out.width = 1200; out.height = h * 2;
         frame(out.getContext('2d'), out.width / cv.width);
         out.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.82);
       };
@@ -2358,7 +2362,7 @@
   function groupImageUrl() {
     var g = state.group;
     var hit = g && g.image_path && state.groupImg && state.groupImg[g.image_path];
-    return hit ? hit.url : '';
+    return hit ? hit.top || hit.url : '';
   }
 
   function updateHeaderImage() {
@@ -2370,22 +2374,54 @@
     if (!url) el.removeAttribute('src');
   }
 
+  function imageVariant(path, name) { return path.replace(/\.jpg$/, '-' + name + '.jpg'); }
+
   async function setGroupImage(file) {
-    var g = state.group;
-    if (!g || !file) return;
+    if (!state.group || !file) return;
     if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
     var img = await createImageBitmap(file);
-    var blob = await cropImage(img);
-    if (!blob) return;
+    var k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    var c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    await saveGroupImage(c);
+  }
+
+  async function editGroupImage() {
+    var g = state.group;
+    if (!g || !g.image_path) return;
+    if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
+    var r = await sb.storage.from(BUCKET).download(imageVariant(g.image_path, 'orig'));
+    if (r.error) {
+      logError('Original fehlt, bearbeite den Ausschnitt', r.error);
+      r = await sb.storage.from(BUCKET).download(g.image_path);
+    }
+    if (r.error) throw r.error;
+    await saveGroupImage(await createImageBitmap(r.data));
+  }
+
+  async function saveGroupImage(source) {
+    var g = state.group;
+    var banner = await cropImage(source, 300, 'Ausschnitt für die große Karte');
+    if (!banner) return;
+    var top = await cropImage(source, 150, 'Ausschnitt für die Leiste oben');
+    if (!top) return;
+    var orig = document.createElement('canvas');
+    orig.width = source.width; orig.height = source.height;
+    orig.getContext('2d').drawImage(source, 0, 0);
+    var full = await new Promise(function (ok, no) { orig.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.85); });
     var path = g.id + '/' + state.uid + '/group-' + Date.now() + '.jpg';
-    var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
-    if (up.error) throw up.error;
+    var files = [[path, banner], [imageVariant(path, 'top'), top], [imageVariant(path, 'orig'), full]];
+    for (var i = 0; i < files.length; i++) {
+      var up = await sb.storage.from(BUCKET).upload(files[i][0], files[i][1], { contentType: 'image/jpeg' });
+      if (up.error) throw up.error;
+    }
     var r = await sb.rpc('set_group_image', { p_group: g.id, p_path: path });
     if (r.error) throw r.error;
     var old = g.image_path;
     g.image_path = path;
     if (old) {
-      var del = await sb.storage.from(BUCKET).remove([old]);
+      var del = await sb.storage.from(BUCKET).remove([old, imageVariant(old, 'top'), imageVariant(old, 'orig')]);
       if (del.error) logError('Altes Gruppenbild löschen', del.error);
     }
     saveCache();
@@ -4108,6 +4144,7 @@
     'cam-capture': capture,
     'cam-close': closeCameraOverlay,
     'cam-file': function () { fallbackInput().click(); },
+    'edit-group-image': function () { return editGroupImage(); },
     'open-chat': openChat,
     'chat-quick': function (t) {
       var c = state.chat; if (!c) return;

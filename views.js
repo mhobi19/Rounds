@@ -911,6 +911,7 @@
           '</form><p class="msg" id="rename-msg" role="alert"></p></section>' +
         '<section class="gsec"><h3>Gruppenbild</h3>' +
           '<label class="btn wide">Bild wählen<input id="group-image" type="file" accept="image/*" hidden></label>' +
+          (g.image_path ? '<button type="button" class="btn wide" data-action="edit-group-image">Ausschnitt bearbeiten</button>' : '') +
           '<p class="tiny muted">Alle Mitglieder sehen das Bild.</p></section>' +
         '<section class="gsec"><h3>Limits pro Abend</h3>' +
           '<form id="limits-form" class="limits-form" novalidate>' +
