@@ -1986,6 +1986,40 @@
     setTimeout(function () { if (map) map.invalidateSize(); }, 120);
   }
 
+  var SPOT_ZOOM = 18, spotTurn = 0;
+
+  // Erst nah heranfahren, dann die Bilder dieses Ortes auflisten.
+  function zoomToSpot(c) {
+    var m = map, turn = ++spotTurn;
+    if (!m) return;
+    m.closePopup();
+    var open = function () { if (map === m && turn === spotTurn) openSpot(c); };
+    if (m.getZoom() >= SPOT_ZOOM) { open(); return; }
+    if (reducedMotion()) { m.setView([c.lat, c.lng], SPOT_ZOOM, { animate: false }); open(); return; }
+    m.once('moveend', open);
+    m.flyTo([c.lat, c.lng], SPOT_ZOOM, { duration: 0.9 });
+  }
+
+  function openSpot(c) {
+    var popup = window.L.popup({
+      maxWidth: 300, maxHeight: Math.max(180, Math.round(map.getSize().y * 0.5)),
+      offset: [0, -30], autoPanPadding: [16, 24]
+    }).setLatLng([c.lat, c.lng]).setContent(Views.mapPopup(c, state));
+    popup.openOn(map);
+    var el = popup.getElement();
+    hydratePhotos(el);
+    // Leaflet hält Klicks im Popup fest, deshalb hier direkt anhängen.
+    Array.prototype.forEach.call(el.querySelectorAll('[data-spot]'), function (b) {
+      b.addEventListener('click', function () {
+        var path = b.getAttribute('data-spot'), photo = photoCache[path];
+        if (!photo) { toast('Foto lädt noch. Bitte kurz warten.'); return; }
+        var d = findDrinkByPath(path);
+        var name = d && d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
+        showLightbox(photo.url, d ? name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.timeAgo(d.created_at, new Date()) : '', false, Logic.songFromDrink(d));
+      });
+    });
+  }
+
   function updateMarkers() {
     if (!map || !markerLayer) return;
     markerLayer.clearLayers();
@@ -2004,8 +2038,7 @@
       var marker = window.L.marker([c.lat, c.lng], {
         icon: window.L.divIcon({ className: '', html: html, iconSize: [56, 56], iconAnchor: [28, 28], popupAnchor: [0, -30] })
       });
-      marker.bindPopup(Views.mapPopup(c, state), { maxWidth: 300 });
-      marker.on('popupopen', function (e) { hydratePhotos(e.popup.getElement()); });
+      marker.on('click', function () { zoomToSpot(c); });
       marker.addTo(markerLayer);
       points.push([c.lat, c.lng]);
     });
@@ -3770,7 +3803,7 @@
       render(true);
     },
     'period': function (t) { state.period = t.getAttribute('data-period'); loadBoard(); },
-    'map-period': function (t) { state.mapPeriod = t.getAttribute('data-period'); loadMapData(); },
+    'map-period': function (t) { if (map) map.closePopup(); spotTurn++; state.mapPeriod = t.getAttribute('data-period'); loadMapData(); },
     'open-log': openLog,
     'open-counters': function () { return openCounters(); },
     'counter-add': function (t) { return addCounter(t.getAttribute('data-kind'), null); },

@@ -702,12 +702,10 @@
 
   function mapPopup(cluster, state) {
     var now = state.now || new Date();
-    var shown = cluster.drinks.slice(0, 5);
-    var more = cluster.drinks.length - shown.length;
-    return '<div class="pop">' + shown.map(function (d) {
+    return '<div class="pop">' + cluster.drinks.map(function (d) {
       var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
       return '<div class="pop-row">' +
-        '<img data-path="' + esc(d.photo_path) + '" alt="">' +
+        '<button type="button" class="pop-photo" data-spot="' + esc(d.photo_path) + '" aria-label="Foto von ' + esc(name) + ' groß zeigen"><img data-path="' + esc(d.photo_path) + '" alt=""></button>' +
         '<div class="pop-info">' +
           '<b>' + esc(name) + '</b>' +
           '<span class="pop-drink">' + esc(Logic.drinkLabel(d)) + '</span>' +
@@ -715,7 +713,7 @@
           '<span class="pop-sub">' + esc(Logic.timeAgo(d.created_at, now)) + ' · <em class="pop-pts">+' + fmt(d.points) + ' Punkte</em></span>' +
         '</div>' +
       '</div>';
-    }).join('') + (more > 0 ? '<div class="pop-more">+ ' + more + ' weitere an diesem Ort</div>' : '') + '</div>';
+    }).join('') + '</div>';
   }
 
   /* ---------- Gruppe ---------- */

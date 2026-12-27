@@ -1784,6 +1784,13 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
 @media (prefers-reduced-transparency:reduce){.pick{background:oklch(.29 .08 11);-webkit-backdrop-filter:none;backdrop-filter:none}}
 #map .leaflet-control-attribution{font-size:10px;line-height:1.5;padding:1px 7px;background:var(--win-solid);color:var(--tx);border-radius:8px 0 0 0;-webkit-backdrop-filter:none;backdrop-filter:none}
 #map .leaflet-control-attribution a{color:var(--tx)}
+.pop-photo{padding:0;border:0;background:none;border-radius:12px;flex:none;cursor:pointer}
+.pop-photo:active{transform:scale(.95)}
+.pop-photo:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+.lb-close{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;border:1px solid oklch(1 0 0/.2);background:rgba(20,12,16,.8);color:#fff;cursor:pointer}
+.lb-close:active{transform:scale(.94)}
+.lb-close:focus-visible{outline:2px solid var(--vio);outline-offset:2px}
+.leaflet-popup-scrolled{border:0!important;overscroll-behavior:contain}
 </style>
 </head>
 <body>
@@ -1910,6 +1917,7 @@ label.setting{flex-direction:row;align-items:center;justify-content:space-betwee
   <img alt="Foto">
   <button type="button" class="lb-nav lb-prev" data-action="gal-prev" aria-label="Vorheriges Foto" hidden><svg class="ic" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
   <button type="button" class="lb-nav lb-next" data-action="gal-next" aria-label="Nächstes Foto" hidden><svg class="ic" aria-hidden="true"><use href="#i-chevron"></use></svg></button>
+  <button type="button" class="lb-close" data-action="zoom-close" aria-label="Schließen"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
   <p id="lightbox-cap" class="lb-cap" hidden></p>
   <button type="button" id="lightbox-song" class="lb-song" data-action="song-toggle" aria-label="Song pausieren" hidden><svg class="ic" aria-hidden="true"><use href="#i-note"></use></svg><span></span><svg class="ic lb-song-state" aria-hidden="true"><use href="#i-pause"></use></svg></button>
 </div>
