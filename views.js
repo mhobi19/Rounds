@@ -1411,7 +1411,7 @@
 
   function chatSheetView(cv) {
     return '<div class="sheet-card chat-card" role="dialog" aria-modal="true" aria-label="Chat">' +
-      '<header class="sheet-head"><h2>Chat<span class="chat-grp">' + esc(cv.group) + '</span></h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<header class="sheet-head' + (cv.img ? ' has-img' : '') + '">' + (cv.img ? '<img class="head-img" src="' + esc(cv.img) + '" alt="">' : '') + '<h2>Chat<span class="chat-grp">' + esc(cv.group) + '</span></h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
       '<div class="chat-list" id="chat-list">' + chatListView(cv) + '</div>' +
       '<div class="chat-quick">' + ['Wer kommt heute?', 'Bin dabei', 'Wo seid ihr?'].map(function (q) {
         return '<button type="button" class="chip" data-action="chat-quick" data-text="' + q + '">' + q + '</button>';

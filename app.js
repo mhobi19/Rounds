@@ -1381,6 +1381,7 @@
     refreshInstall();
     updateNav();
     updateChatBadge();
+    updateHeaderImage();
     if (!soft) refreshGroupSheet();
     if (!state.group) {
       leaveMap();
@@ -2313,16 +2314,69 @@
     refreshGroupSheet();
   }
 
+  // Ausschnitt 2:1 wählen: ziehen verschiebt, Regler vergrößert.
+  function cropImage(img) {
+    var dlg = $('crop'), cv = $('crop-canvas'), zoom = $('crop-zoom'), ctx = cv.getContext('2d');
+    var base = Math.max(cv.width / img.width, cv.height / img.height);
+    var x = 0.5, y = 0.5, last = null;
+    zoom.value = 1;
+    function frame(target, k) {
+      var sc = base * Number(zoom.value);
+      var w = img.width * sc, h = img.height * sc;
+      var mx = (w - cv.width) / 2, my = (h - cv.height) / 2;
+      var cx = Math.max(-mx, Math.min(mx, (x - 0.5) * w)), cy = Math.max(-my, Math.min(my, (y - 0.5) * h));
+      x = 0.5 + cx / w; y = 0.5 + cy / h;
+      target.drawImage(img, (-mx - cx) * k, (-my - cy) * k, w * k, h * k);
+    }
+    function draw() { frame(ctx, 1); }
+    cv.onpointerdown = function (e) { last = e; cv.setPointerCapture(e.pointerId); };
+    cv.onpointerup = cv.onpointercancel = function () { last = null; };
+    cv.onpointermove = function (e) {
+      if (!last) return;
+      var f = cv.width / cv.getBoundingClientRect().width;
+      var sc = base * Number(zoom.value);
+      x -= (e.clientX - last.clientX) * f / (img.width * sc);
+      y -= (e.clientY - last.clientY) * f / (img.height * sc);
+      last = e;
+      draw();
+    };
+    zoom.oninput = draw;
+    draw();
+    return new Promise(function (ok, no) {
+      dlg.returnValue = '';
+      dlg.onclose = function () {
+        if (dlg.returnValue !== 'ok') { ok(null); return; }
+        var out = document.createElement('canvas');
+        out.width = 1200; out.height = 600;
+        frame(out.getContext('2d'), out.width / cv.width);
+        out.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.82);
+      };
+      dlg.showModal();
+    });
+  }
+
+  function groupImageUrl() {
+    var g = state.group;
+    var hit = g && g.image_path && state.groupImg && state.groupImg[g.image_path];
+    return hit ? hit.url : '';
+  }
+
+  function updateHeaderImage() {
+    var el = $('top-img');
+    if (!el) return;
+    var url = groupImageUrl();
+    el.hidden = !url;
+    if (url && el.getAttribute('src') !== url) el.src = url;
+    if (!url) el.removeAttribute('src');
+  }
+
   async function setGroupImage(file) {
     var g = state.group;
     if (!g || !file) return;
     if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
     var img = await createImageBitmap(file);
-    var k = Math.min(1, 1200 / Math.max(img.width, img.height));
-    var c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    var blob = await new Promise(function (ok, no) { c.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.8); });
+    var blob = await cropImage(img);
+    if (!blob) return;
     var path = g.id + '/' + state.uid + '/group-' + Date.now() + '.jpg';
     var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
     if (up.error) throw up.error;
@@ -2432,7 +2486,7 @@
       if (m.user_id === state.uid && m.role === 'admin') admin = true;
     });
     return {
-      group: state.group ? state.group.name : '', uid: state.uid, admin: admin, names: names, now: new Date(),
+      group: state.group ? state.group.name : '', img: groupImageUrl(), uid: state.uid, admin: admin, names: names, now: new Date(),
       msgs: c.msgs, drinks: c.drinks, cheers: c.cheers, pushAsk: pushSupported() && !!state.push && !state.push.chat, loaded: c.loaded, error: c.error, hasMore: c.hasMore, limit: CHAT_LIMIT, sel: c.sel
     };
   }
@@ -4563,7 +4617,9 @@
         return;
       }
       if (e.target.id === 'group-image') {
-        setGroupImage(e.target.files && e.target.files[0]).catch(function (err) { logError('Gruppenbild speichern', err); toast(humanError(err), 'bad', 6000); });
+        var picked = e.target.files && e.target.files[0];
+        e.target.value = '';
+        setGroupImage(picked).catch(function (err) { logError('Gruppenbild speichern', err); toast(humanError(err), 'bad', 6000); });
         return;
       }
       if (e.target.getAttribute && e.target.getAttribute('data-push')) {
