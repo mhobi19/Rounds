@@ -1106,7 +1106,6 @@
   }
 
   function logSong(ls) {
-    if (!ls.blob) return '';
     var ui = ls.songUi || {};
     var song = ls.song;
     if (ui.open) {
@@ -1328,10 +1327,10 @@
           (ls.custom ? body : '') +
           '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +
           '<div id="log-photo">' + logPhoto(ls) + '</div>' +
+          '<div id="log-song">' + logSong(ls) + '</div>' +
           (ask ? geoBox : '') +
           '<details class="fold more" id="log-more"' + (ls.moreOpen ? ' open' : '') + '><summary id="log-more-sum">' + esc(moreLabel(ls)) + '</summary>' +
             (ls.custom ? '' : body) +
-            '<div id="log-song">' + logSong(ls) + '</div>' +
             (ask ? '' : geoBox) +
           '</details>' +
           '<p class="msg" id="log-msg" role="alert"></p>' +

@@ -2315,6 +2315,18 @@
     b.setAttribute('aria-label', n > 0 ? 'Chat, ' + n + (n === 1 ? ' neue Nachricht' : ' neue Nachrichten') : 'Chat');
   }
 
+  function sendBadge(msg) {
+    if (!navigator.serviceWorker) return;
+    msg.type = 'badge';
+    navigator.serviceWorker.ready.then(function (r) { if (r.active) r.active.postMessage(msg); })
+      .catch(function (e) { logError('Zahl am Symbol', e); });
+  }
+
+  function badgeRead(gid) {
+    var ids = (state.groups || []).map(function (g) { return g.id; });
+    sendBadge({ gid: gid, groups: ids.length ? ids : null });
+  }
+
   async function checkUnread() {
     if (!sb || !state.session || !state.group || state.offline || navigator.onLine === false || state.chat) return;
     var gid = state.group.id;
@@ -2615,6 +2627,7 @@
     var last = null;
     c.msgs.forEach(function (m) { if (!m.status && m.user_id !== state.uid) last = m.created_at; });
     if (last) chatMarkRead(c.gid, last);
+    badgeRead(c.gid);
     state.chat = null;
     state.unread = 0;
     bindChatViewport(false);
@@ -2656,6 +2669,7 @@
       var last = null;
       server.forEach(function (m) { if (m.user_id !== state.uid) last = m.created_at; });
       if (last) chatMarkRead(c.gid, last);
+      if (!document.hidden) badgeRead(c.gid);
       if (first || sig !== c.sig) renderChatList(first);
       c.sig = sig;
     } catch (e) {
@@ -2678,6 +2692,7 @@
     state.chat = { gid: gid, msgs: [], loaded: false, error: null, sel: null, hasMore: false, sig: '' };
     state.unread = 0;
     updateChatBadge();
+    badgeRead(gid);
     var s = $('sheet');
     s.classList.add('chat-sheet');
     s.innerHTML = Views.chatSheetView(chatViewData());
@@ -4431,6 +4446,7 @@
         return;
       }
       await forgetLocalAccount(uid);
+      sendBadge({ reset: true });
       var out = await sb.auth.signOut({ scope: 'local' });
       if (out.error) logError('Abmelden nach Kontolöschung', out.error);
       flushing = false;
@@ -4447,6 +4463,7 @@
       if (window.RoundsStories) window.RoundsStories.reset();
       state.session = null; state.uid = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
       clearCache();
+      sendBadge({ reset: true });
       showAuth();
     }
   };

@@ -1,5 +1,5 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v72';
+var VERSION = 'runde-v73';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
@@ -54,10 +54,41 @@ self.addEventListener('fetch', function (e) {
     });
   }));
 });
+// Zahl am App-Symbol: Chat-Meldungen je Gruppe zählen, bis der Chat geöffnet wird.
+var BADGE_CACHE = 'runde-badge@' + SCOPE;
+var BADGE_KEY = self.registration.scope + '__badge';
+var badgeQueue = Promise.resolve();
+function badgeUpdate(change) {
+  badgeQueue = badgeQueue.then(function () {
+    return caches.open(BADGE_CACHE).then(function (c) {
+      return c.match(BADGE_KEY).then(function (hit) { return hit ? hit.json() : {}; }).then(function (counts) {
+        change(counts);
+        var total = Object.keys(counts).reduce(function (sum, gid) { return sum + counts[gid]; }, 0);
+        return c.put(BADGE_KEY, new Response(JSON.stringify(counts))).then(function () {
+          if (!self.navigator.setAppBadge) return;
+          return total ? self.navigator.setAppBadge(total) : self.navigator.clearAppBadge();
+        });
+      });
+    });
+  }).catch(function (err) { console.error('Zahl am Symbol', err); });
+  return badgeQueue;
+}
+self.addEventListener('message', function (e) {
+  var d = e.data || {};
+  if (d.type !== 'badge') return;
+  e.waitUntil(badgeUpdate(function (counts) {
+    Object.keys(counts).forEach(function (gid) {
+      if (d.reset || gid === d.gid || (d.groups && d.groups.indexOf(gid) === -1)) delete counts[gid];
+    });
+  }));
+});
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data.json(); } catch (err) { console.error('Push lesen', err); }
-  e.waitUntil(self.registration.showNotification(d.title || 'Rounds', { body: d.body || 'Neues in deiner Gruppe', tag: d.tag, icon: 'icon-192.png', badge: 'icon-192.png' }));
+  var jobs = [self.registration.showNotification(d.title || 'Rounds', { body: d.body || 'Neues in deiner Gruppe', tag: d.tag, icon: 'icon-192.png', badge: 'icon-192.png' })];
+  var tag = String(d.tag || '');
+  if (tag.indexOf('chat-') === 0) jobs.push(badgeUpdate(function (counts) { var gid = tag.slice(5); counts[gid] = (counts[gid] || 0) + 1; }));
+  e.waitUntil(Promise.all(jobs));
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
