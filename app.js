@@ -2345,6 +2345,10 @@
       draw();
     };
     zoom.oninput = draw;
+    // Eigene Klicks: der App-weite submit-Handler verhindert das Schließen per Formular.
+    $('crop-ok').onclick = function () { dlg.close('ok'); };
+    $('crop-no').onclick = function () { dlg.close(''); };
+    dlg.onclick = function (e) { e.stopPropagation(); };
     draw();
     return new Promise(function (ok, no) {
       dlg.returnValue = '';
