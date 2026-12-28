@@ -8,7 +8,7 @@
     { target: '.tabs .plus', tab: 'rank', tap: true, title: 'Getränk loggen', text: 'Tippe auf das Plus.' },
     { practice: true, title: 'Übungsgetränk', text: 'Wähle ein Getränk und speichere. Das ist nur zur Übung und zählt nicht.' },
     { title: 'So läuft es in echt', text: 'Wähle die Art und mach ein Foto, erst dann erscheint Speichern. Den Song wählst du direkt beim Foto, Größe, Sorte und Standort stehen unter Mehr. Unter dem Plus gibt es auch die Zähler.' },
-    { target: '.tabs [data-tab="rank"]', tab: 'rank', title: 'Rangliste', text: 'Punkte deiner Gruppe. Im Auswahlfeld stellst du den Zeitraum ein, daneben öffnest du die Statistik.' },
+    { target: '.tabs [data-tab="rank"]', tab: 'rank', title: 'Rangliste', text: 'Punkte deiner Gruppe. Über der Liste wählst du den Zeitraum. Tippe auf einen Namen, um seine Getränke zu sehen.' },
     { target: '.shopc', tab: 'rank', title: 'Rang-Shop', text: 'Für Punkte und gewonnene Abende bekommst du Credits. Damit kaufst du Ränge, die an deinem Namen stehen.' },
     { target: '.tabs [data-tab="feed"]', tab: 'feed', title: 'Verlauf', text: 'Alle Getränke mit Foto. Hier findest du auch die Galerie und die Night Memories.' },
     { target: '.tabs [data-tab="map"]', tab: 'map', title: 'Karte', text: 'Zeigt, wo getrunken wurde, sofern der Standort geteilt ist.' },

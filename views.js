@@ -359,11 +359,12 @@
       line('Als App installiert', Logic.money(a.installed)) + line('Rang-Käufe', Logic.money(a.purchases)) + line('Ausgegebene Credits', Logic.money(a.spent)) + '</section></div>';
   }
 
-  function periodRow(state, mode) {
-    return '<div class="prow"><select id="period-select" aria-label="Zeitraum">' + PERIODS.map(function (p) {
-      return '<option value="' + p.value + '"' + (p.value === state.period ? ' selected' : '') + '>' + p.label + '</option>';
-    }).join('') + '</select><button type="button" class="linkbtn" data-action="rankmode" data-mode="' + (mode === 'stats' ? 'board' : 'stats') + '">' +
-      (mode === 'stats' ? 'Zur Rangliste' : 'Statistik') + '</button></div>';
+  function lt(title, side) { return '<header class="lt"><h1>' + esc(title) + '</h1>' + (side || '') + '</header>'; }
+
+  function periodSeg(state) { return seg('period', 'period', PERIODS, state.period); }
+
+  function periodRow(state) {
+    return lt('Statistik', '<button type="button" class="linkbtn" data-action="rankmode" data-mode="board">Rangliste' + icon('chevron', 'go') + '</button>') + periodSeg(state);
   }
 
   function groupImage(state) {
@@ -377,7 +378,7 @@
     if (!g) return '';
     var ms = sortedMembers(state);
     return '<div class="gban" style="--c:' + Logic.colorFor(g.id) + '">' + (groupImage(state) || '<span class="gban-init" aria-hidden="true">' + esc(Logic.initial(g.name)) + '</span>') +
-      '<div class="gban-t"><h2>' + esc(g.name) + '</h2><div class="gban-m"><span class="avs">' + ms.slice(0, 5).map(function (m) {
+      '<div class="gban-t"><h2><button type="button" class="gban-menu" data-action="group-menu" aria-label="' + esc(g.name) + ', Gruppe wechseln"><span>' + esc(g.name) + '</span>' + icon('chevron') + '</button></h2><div class="gban-m"><span class="avs">' + ms.slice(0, 5).map(function (m) {
         return '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>';
       }).join('') + '</span>' + (ms.length ? '<span>' + ms.length + (ms.length === 1 ? ' Mitglied' : ' Mitglieder') + '</span>' : '') + '</div></div></div>';
   }
@@ -393,7 +394,10 @@
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
-    var html = '<div class="stack">' + groupBanner(state) + chatCard(state) + usageCard(state) + shopCard(state) + periodRow(state, 'board') + wrappedBanner(state) + tonightCard(state);
+    var html = '<div class="stack rank">' + groupBanner(state) + '<div class="igroup navrows">' + chatCard(state) + shopCard(state) + '</div>' +
+      usageCard(state) + wrappedBanner(state) + tonightCard(state) +
+      '<div class="sec-head"><h2>Rangliste</h2><button type="button" class="linkbtn" data-action="rankmode" data-mode="stats">Statistik' + icon('chevron', 'go') + '</button></div>' +
+      periodSeg(state);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -408,7 +412,7 @@
       var order = [rows[1], rows[0], rows[2]];
       html += '<div class="podium">' + order.map(function (r) {
         var me = r.user_id === state.uid;
-        return '<div class="pod p' + r.rank + (me ? ' me' : '') + '">' +
+        return '<button type="button" class="pod p' + r.rank + (me ? ' me' : '') + '" data-action="person" data-user="' + esc(r.user_id) + '">' +
           (r.rank === 1 ? '<span class="pod-crown">' + icon('b-sieger') + '</span>' : '') +
           '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
           '<span class="pod-name">' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</span>' +
@@ -416,18 +420,18 @@
           '<small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' +
           dbar(r.points, maxPts, r.rank === 1 && r.points > 0) +
           '<span class="pod-step">' + r.rank + '</span>' +
-        '</div>';
+        '</button>';
       }).join('') + '</div>';
     }
     html += '<ol class="board">' + listRows.map(function (r) {
       var me = r.user_id === state.uid;
       var medal = r.points > 0 && r.rank <= 3 ? ' p' + r.rank : '';
-      return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + '">' +
+      return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + '"><button type="button" class="row-btn" data-action="person" data-user="' + esc(r.user_id) + '">' +
         '<span class="pos' + medal + '">' + r.rank + '</span>' +
         '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
         '<span class="who"><b>' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' + dbar(r.points, maxPts, r.rank === 1 && r.points > 0) + '</span>' +
-        '<span class="pts">' + fmt(r.points) + '</span>' +
-      '</li>';
+        '<span class="pts">' + fmt(r.points) + '</span>' + icon('chevron', 'go') +
+      '</button></li>';
     }).join('') + '</ol></div>';
     return html;
   }
@@ -460,7 +464,7 @@
   }
 
   function statsView(state) {
-    var head = '<div class="stack">' + periodRow(state, 'stats') + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
+    var head = '<div class="stack">' + periodRow(state) + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
     if (state.statsError) return head + '<div class="empty">' + esc(state.statsError) + '<br><button class="btn" data-action="reload-stats">Erneut laden</button></div></div>';
     if (!state.statsDrinks) return head + '<div class="empty">Lade Statistik…</div></div>';
     var st = Logic.computeStats(state.statsDrinks, state.uid, state.period, state.now || new Date(), (state.members || []).length || 1);
@@ -627,13 +631,15 @@
       actions += '<button class="icon-btn" data-action="delete" data-id="' + esc(d.id) + '" data-path="' + esc(d.photo_path) + '" aria-label="Löschen">' + icon('trash') + '</button>';
     }
     return '<article class="post' + (disputed ? ' disputed' : '') + '">' +
+      '<div class="pc-head">' +
+        '<button type="button" class="shot-by" data-action="person" data-user="' + esc(d.user_id) + '" aria-label="' + esc('Getränke von ' + name + ' ansehen') + '"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
+          '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></button>' +
+        '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
+      '</div>' +
       '<button class="shot-btn" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
-        '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
         (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
-        '<span class="shot-by"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
-          '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></span>' +
       '</button>' +
       '<div class="post-body">' +
         '<div class="post-row">' +
@@ -659,7 +665,7 @@
 
   /* ---------- Abend-Galerie ---------- */
   function galleryView(state) {
-    var head = seg('feedmode', 'mode', FEED_MODES, 'gallery');
+    var head = lt('Verlauf') + seg('feedmode', 'mode', FEED_MODES, 'gallery') + '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>';
     if (state.offline) return '<div class="stack">' + head + '<div class="empty">Die Galerie braucht Netz.<br><span class="muted">Sobald du online bist, geht es weiter.</span></div></div>';
     if (state.galError) return '<div class="stack">' + head + '<div class="empty">' + esc(state.galError) + '<br><button class="btn" data-action="reload-gallery">Erneut laden</button></div></div>';
     if (!state.galDrinks) return '<div class="stack">' + head + '<div class="empty">Lade Galerie…</div></div>';
@@ -689,13 +695,15 @@
       '<p class="tiny muted center">Alle Mitglieder der Gruppe sehen diese Fotos. Angezweifelte Fotos fehlen hier.</p></div>';
   }
 
+  var STORY_ICON = { archive: 'b-nachteule', personal: 'user', wrapped: 'b-sieger', collection: 'b-allrounder', map: 'map' };
   function storyLink(page, label) {
-    return '<button type="button" class="rs-launch" data-story-open="' + page + '">' + esc(label) + ' <span aria-hidden="true">↗</span></button>';
+    return '<button type="button" class="rs-launch" data-story-open="' + page + '">' + icon(STORY_ICON[page] || 'info') +
+      '<span class="rs-t"><b>' + esc(label) + '</b>' + (page === 'archive' ? '<small>Fotos, Notizen und Songs vom Abend</small>' : '') + '</span>' + icon('chevron', 'go') + '</button>';
   }
 
   function feedView(state) {
-    if (state.feedMode === 'gallery') return '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>' + galleryView(state);
-    var modeSeg = seg('feedmode', 'mode', FEED_MODES, 'feed') + '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>';
+    if (state.feedMode === 'gallery') return galleryView(state);
+    var modeSeg = lt('Verlauf') + seg('feedmode', 'mode', FEED_MODES, 'feed') + '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>';
     var list = state.drinks || [];
     var gidNow = state.group ? state.group.id : null;
     var pend = (state.pending || []).filter(function (i) { return !i.failed && i.groupId === gidNow; });
@@ -771,8 +779,8 @@
   function memberListHtml(state, members, isAdmin) {
     return '<div class="mcard"><ul class="members">' + members.map(function (m) {
       var n = memberName(m);
-      return '<li><span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(n)) + '</span>' +
-        '<span class="m-name">' + esc(n) + (m.user_id === state.uid ? ' <em>du</em>' : '') + '</span>' +
+      return '<li><button type="button" class="m-open" data-action="person" data-user="' + esc(m.user_id) + '"><span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(n)) + '</span>' +
+        '<span class="m-name">' + esc(n) + (m.user_id === state.uid ? ' <em>du</em>' : '') + '</span></button>' +
         (m.role === 'admin' ? '<span class="badge admin">' + icon('b-sieger') + 'Admin</span>' : '') +
         (isAdmin && m.user_id !== state.uid ? '<button class="icon-btn" data-action="kick" data-user="' + esc(m.user_id) + '" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' entfernen">' + icon('x') + '</button>' : '') + '</li>';
     }).join('') + '</ul></div>';
@@ -835,9 +843,104 @@
 
     return '' +
       '<div class="stack group-view">' +
-        hero + code + mrow + tiles + rows +
+        hero + '<div>' + code + '</div>' + '<div class="igroup facts">' + mrow + tiles + '</div>' + rows +
         '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
       '</div>';
+  }
+
+  var PUSH_HELP = {
+    ios: { title: 'Zahl am Icon und Banner einschalten', steps: [
+      'iPhone-App „Einstellungen“ öffnen, dann „Mitteilungen“ und „Rounds“.',
+      '„Mitteilungen erlauben“ einschalten.',
+      '„Sperrbildschirm“, „Mitteilungszentrale“ und „Banner“ anhaken.',
+      '„Kennzeichen“ einschalten. Das ist die Zahl am App-Icon.'],
+      note: 'Rounds steht dort erst, wenn die App auf dem Home-Bildschirm liegt und du Mitteilungen einmal erlaubt hast. Die Zahl zählt ungelesene Chat-Nachrichten. Kommt nichts an, prüf den Fokus („Nicht stören“).' },
+    mac: { title: 'Zahl am Icon und Banner einschalten', steps: [
+      '„Systemeinstellungen“ öffnen, dann „Mitteilungen“.',
+      '„Rounds“ wählen, sonst deinen Browser.',
+      '„Mitteilungen erlauben“ einschalten.',
+      'Stil „Banner“ wählen und das Kennzeichen am App-Symbol einschalten.'],
+      note: 'Kommt nichts an, prüf den Fokus („Nicht stören“).' },
+    android: { title: 'Banner einschalten', steps: [
+      '„Einstellungen“ öffnen, dann „Apps“.',
+      '„Rounds“ wählen, sonst deinen Browser.',
+      '„Benachrichtigungen“ erlauben.'],
+      note: 'Am Icon zeigt Android je nach Gerät nur einen Punkt statt einer Zahl.' },
+    other: { title: 'Mitteilungen im System erlauben', steps: [
+      'Die Einstellungen deines Geräts öffnen.',
+      'Bei den Mitteilungen Rounds oder deinen Browser erlauben.'],
+      note: '' }
+  };
+  function pushHelp(state) {
+    var h = PUSH_HELP[state.platform] || PUSH_HELP.ios;
+    return '<details class="push-help" id="push-help"' + (state.pushHelp ? ' open' : '') + '><summary><span>' + h.title + '</span>' + icon('chevron', 'go') + '</summary>' +
+      '<ol>' + h.steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' + (h.note ? '<p>' + h.note + '</p>' : '') + '</details>';
+  }
+
+  /* ---------- Getränke einer Person ---------- */
+  function sheetShell(label, head, body) {
+    return '<div class="sheet-card person-card" role="dialog" aria-label="' + esc(label) + '">' +
+      '<header class="sheet-head">' + head + '<button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="sheet-body">' + body + '</div></div>';
+  }
+
+  function drinkArt(category) { return ill(ILL_KEYS[category] ? category : 'foto'); }
+
+  function personSheetView(p, state) {
+    var members = (state.members || []).length || 1;
+    var me = p.uid === state.uid;
+    var rankId = state.ranks ? state.ranks[p.uid] : null;
+    var info = rankId ? Logic.rankInfo(rankId) : null;
+    var head = '<div class="person-head"><span class="av lg" style="--c:' + Logic.colorFor(p.uid) + '">' + esc(Logic.initial(p.name)) + '</span>' +
+      '<div><h2>' + esc(p.name) + (me ? '<em>du</em>' : '') + '</h2><p>' + (info ? rankBadge(state, p.uid) + esc(info.name) : 'Noch kein Rang') + '</p></div></div>';
+    var body = seg('person-period', 'period', PERIODS, p.period);
+    if (p.error) {
+      return sheetShell(p.name, head, body + '<p class="msg" role="alert">' + esc(p.error) + '</p><button type="button" class="btn wide" data-action="person-reload">Erneut laden</button>');
+    }
+    if (!p.drinks) {
+      var sk = '<div class="sk-row"><i class="sk sk-dot"></i><span><i class="sk sk-a"></i><i class="sk sk-b"></i></span></div>';
+      return sheetShell(p.name, head, body + '<div class="skel" role="status" aria-label="Lädt">' + sk + sk + sk + '</div>');
+    }
+    var counted = p.drinks.filter(function (d) { return !Logic.isDisputed((d.drink_flags || []).length, members); });
+    var grams = counted.reduce(function (s, d) { return s + (Number(d.alcohol_g) || 0); }, 0);
+    var points = p.row ? Number(p.row.points) || 0 : counted.reduce(function (s, d) { return s + (Number(d.points) || 0); }, 0);
+    var kpi = function (value, label) { return '<div><b>' + value + '</b><small>' + label + '</small></div>'; };
+    body += '<div class="kpis">' + kpi(fmt(Math.round(points * 10) / 10), 'Punkte') + kpi(counted.length, counted.length === 1 ? 'Getränk' : 'Getränke') + kpi(fmt(Math.round(grams)) + ' g', 'Alkohol') + '</div>';
+    if (!p.drinks.length) {
+      return sheetShell(p.name, head, body + emptyBlock(['bier', 'wein'], 'Kein Getränk in diesem Zeitraum.', p.period === 'gesamt' ? '' : 'Unter „Gesamt“ steht alles.'));
+    }
+    var kinds = {}, order = [];
+    counted.forEach(function (d) {
+      var key = Logic.drinkLabel(d);
+      if (!kinds[key]) { kinds[key] = { n: 0, cat: d.category }; order.push(key); }
+      kinds[key].n++;
+    });
+    order.sort(function (a, b) { return kinds[b].n - kinds[a].n || a.localeCompare(b, 'de'); });
+    if (order.length) {
+      body += '<h3 class="list-h">Getrunken</h3><ul class="igroup tally">' + order.map(function (key) {
+        return '<li>' + drinkArt(kinds[key].cat) + '<span>' + esc(key) + '</span><b>' + kinds[key].n + '×</b></li>';
+      }).join('') + '</ul>';
+    }
+    var today = Logic.partyDay(state.now || new Date());
+    var shown = p.drinks.slice(0, p.limit || 30);
+    var days = [];
+    shown.forEach(function (d) {
+      if (!days.length || days[days.length - 1].day !== d.party_day) days.push({ day: d.party_day, list: [] });
+      days[days.length - 1].list.push(d);
+    });
+    body += '<h3 class="list-h">Einzeln</h3>' + days.map(function (x) {
+      return '<p class="day-l">' + esc(Logic.dayLabel(x.day, today)) + '</p><ul class="igroup hist">' + x.list.map(function (d) {
+        var off = Logic.isDisputed((d.drink_flags || []).length, members);
+        var at = new Date(d.created_at);
+        var time = String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') + ' Uhr';
+        return '<li' + (off ? ' class="off"' : '') + '>' +
+          (d.photo_path ? '<button type="button" class="hist-photo" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß"><img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy"></button>' : '<span class="hist-photo">' + drinkArt(d.category) + '</span>') +
+          '<span class="hist-t"><b>' + esc(Logic.drinkLabel(d)) + '</b><small>' + time + (off ? ' · zählt nicht' : '') + '</small></span>' +
+          '<span class="hist-p">' + (off ? '0' : '+' + fmt(d.points)) + '</span></li>';
+      }).join('') + '</ul>';
+    }).join('');
+    if (p.drinks.length > shown.length) body += '<button type="button" class="btn wide" data-action="person-more">Mehr anzeigen (' + (p.drinks.length - shown.length) + ')</button>';
+    return sheetShell(p.name, head, body);
   }
 
   function gsheet(title, body) {
@@ -951,31 +1054,32 @@
     if (kind === 'profile') {
       return gsheet('Mein Profil & Gerät',
         '<div class="rs-launches">' + storyLink('personal', 'Meine Erinnerungen') + '</div>' +
-        '<section class="gsec"><h3>Name</h3>' +
-          '<form id="rename-form" class="inline-form" novalidate>' +
+        '<section class="gsec set"><h3>Name</h3>' +
+          '<div class="igroup"><form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +
             '<button class="btn" type="submit">Ändern</button>' +
-          '</form></section>' +
-        '<section class="gsec"><h3>Dieses Gerät</h3>' +
-            '<label>Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
+          '</form></div></section>' +
+        '<section class="gsec set"><h3>Dieses Gerät</h3><div class="igroup">' +
+            '<label class="setting">Kamera<select data-pref="camera"><option value="auto"' + (prefs.camera === 'system' ? '' : ' selected') + '>Live-Kamera in der App</option><option value="system"' + (prefs.camera === 'system' ? ' selected' : '') + '>Systemkamera, ohne Abfrage</option></select></label>' +
             sw('Ton beim Loggen', 'data-pref="sound" data-on="on" data-off="off"', prefs.sound !== 'off') +
             sw('Songs bei Fotos abspielen', 'data-pref="songs" data-on="on" data-off="off"', prefs.songs !== 'off') +
             (state.usage ? sw('Nutzung erfassen', 'id="usage-switch"', state.usage === 'on') : '') +
             (state.health ? sw('Zähler für Kippe, Snus, Kotzen', 'id="health-switch"', state.health === 'on') : '') +
             sw('Standort', 'data-pref="geo" data-on="auto" data-off="off"', prefs.geo === 'auto') +
-            '<p class="tiny muted">' + (prefs.geo === 'ask' ? 'Standort noch nicht entschieden. ' : '') + 'Ist er an, kannst du ihn pro Getränk abwählen.</p>' +
-            '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
-
+          '</div>' +
+          '<p class="tiny muted">' + (prefs.geo === 'ask' ? 'Standort noch nicht entschieden. ' : '') + 'Ist der Standort an, kannst du ihn pro Getränk abwählen.</p>' +
+          '<p class="tiny muted">iPhone, damit Safari nicht ständig fragt: Adressleiste → aA → Website-Einstellungen → Kamera und Standort auf „Erlauben“. Die Systemkamera braucht gar keine Erlaubnis.</p>' +
         '</section>' +
-        '<section class="gsec"><h3>Mitteilungen</h3>' +
+        '<section class="gsec set"><h3>Mitteilungen</h3><div class="igroup">' +
           sw('Neue Chat-Nachrichten', 'data-push="chat"', !!(state.push && state.push.chat)) +
           sw('Neue Getränke', 'data-push="drinks"', !!(state.push && state.push.drinks)) +
-          '<p class="tiny muted">Gilt für dieses Gerät. Am iPhone nur in der App vom Home-Bildschirm.</p></section>' +
+          pushHelp(state) +
+          '</div><p class="tiny muted">Gilt für dieses Gerät. Am iPhone nur in der App vom Home-Bildschirm.</p></section>' +
         bgPicker(prefs) +
         '<p class="msg" id="group-msg" role="alert"></p>' +
-        '<section class="gsec"><h3>Konto</h3>' +
+        '<section class="gsec set"><h3>Konto</h3><div class="igroup">' +
           '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
-          '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></section>');
+          '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></div></section>');
     }
 
     if (kind === 'help') {
@@ -1458,6 +1562,7 @@
     groupSheetView: groupSheetView,
     moreLabel: moreLabel,
     adminView: adminView,
+    personSheetView: personSheetView,
     logSheetView: logSheetView,
     logSong: logSong,
     songResults: songResults,

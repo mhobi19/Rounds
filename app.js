@@ -22,7 +22,8 @@
     tab: 'rank', period: 'heute', mapPeriod: 'woche', ranks: {}, credit: null, creditErr: null, creditBusy: false,
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
-    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0
+    feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0,
+    person: null, pushHelp: false, platform: 'ios'
   };
   var CACHE_KEY = 'runde_cache';
   var flushing = false;
@@ -805,6 +806,8 @@
       standalone: standalone, ua: navigator.userAgent, platform: navigator.platform,
       touchPoints: navigator.maxTouchPoints, hasPrompt: !!deferredInstall
     });
+    state.platform = Logic.isIos({ ua: navigator.userAgent, platform: navigator.platform, touchPoints: navigator.maxTouchPoints }) ? 'ios'
+      : /Android/.test(navigator.userAgent) ? 'android' : /Mac/.test(navigator.platform) ? 'mac' : 'other';
     var dismissed = false;
     try { dismissed = localStorage.getItem(INSTALL_KEY) === 'dismissed'; } catch (e) { logError('Installations-Hinweis lesen', e); }
     state.installBanner = state.installMode !== 'none' && !dismissed;
@@ -952,7 +955,7 @@
   }
 
   function findDrinkByPath(path) {
-    var lists = [state.drinks, state.galDrinks, state.mapDrinks].concat(Object.values((state.feed && state.feed.open) || {}));
+    var lists = [state.drinks, state.galDrinks, state.mapDrinks, state.person && state.person.drinks].concat(Object.values((state.feed && state.feed.open) || {}));
     for (var i = 0; i < lists.length; i++) {
       var l = lists[i] || [];
       for (var j = 0; j < l.length; j++) if (l[j].photo_path === path) return l[j];
@@ -983,6 +986,21 @@
     sel.innerHTML = state.groups.map(function (g) {
       return '<option value="' + Logic.esc(g.id) + '"' + (state.group && g.id === state.group.id ? ' selected' : '') + '>' + Logic.esc(g.name) + '</option>';
     }).join('') + '<option value="__new">Gruppe beitreten oder erstellen…</option>';
+    fitTitle();
+  }
+
+  // Breite nach dem gewählten Namen, damit der Pfeil direkt dahinter steht.
+  var titleCanvas = null;
+  function fitTitle() {
+    var sel = $('group-select');
+    var o = sel && sel.options && sel.options[sel.selectedIndex];
+    if (!o || typeof getComputedStyle !== 'function') return;
+    titleCanvas = titleCanvas || document.createElement('canvas');
+    var c = titleCanvas.getContext && titleCanvas.getContext('2d');
+    if (!c) return;
+    var st = getComputedStyle(sel);
+    c.font = st.fontWeight + ' ' + st.fontSize + ' ' + st.fontFamily;
+    sel.style.width = Math.ceil(c.measureText(o.textContent).width) + 8 + 'px';
   }
 
   async function setGroup(id) {
@@ -1299,10 +1317,6 @@
   function initIndicatorPreview() {
     var finePointer = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)');
     if (!finePointer || !finePointer.matches) return;
-    function tabShift(tab) {
-      var shifts = { rank: '0%', feed: '100%', map: '300%', group: '400%' };
-      return shifts[tab] || '0%';
-    }
     function positionSeg(seg, button) {
       var indicator = seg && seg.querySelector('.seg-indicator');
       if (!indicator || !button) return;
@@ -1313,7 +1327,7 @@
       var button = e.target.closest && e.target.closest('.tabs [data-tab],.seg button[data-action]');
       if (!button) return;
       var nav = button.closest('.tabs');
-      if (nav) nav.style.setProperty('--tab-shift', tabShift(button.getAttribute('data-tab')));
+      if (nav) placeTabThumb(button);
       else positionSeg(button.closest('.seg'), button);
     });
     document.addEventListener('pointerout', function (e) {
@@ -1325,7 +1339,7 @@
       if (nav) {
         var nextTab = related && related.closest && related.closest('.tabs [data-tab]');
         if (nextTab && nextTab.closest('.tabs') === nav) return;
-        nav.style.setProperty('--tab-shift', tabShift(state.tab));
+        placeTabThumb();
       } else if (seg) {
         var nextSegButton = related && related.closest && related.closest('.seg button[data-action]');
         if (nextSegButton && nextSegButton.closest('.seg') === seg) return;
@@ -1346,8 +1360,26 @@
       var admin = nav.querySelector('[data-tab="admin"]');
       if (admin) { admin.hidden = !state.isOwner; admin.classList.toggle('on', state.tab === 'admin'); }
     }
-    var shifts = { rank: '0%', feed: '100%', map: '300%', group: '400%' };
-    if (nav) nav.style.setProperty('--tab-shift', shifts[state.tab] || '0%');
+    placeTabThumb();
+    syncHead();
+  }
+
+  function placeTabThumb(target) {
+    var thumb = document.querySelector('.tabs .tab-indicator');
+    var on = target && target.nodeType === 1 ? target : document.querySelector('.tabs [data-tab].on');
+    if (!thumb) return;
+    if (!on || !on.offsetWidth) { thumb.style.opacity = '0'; return; }
+    thumb.style.opacity = '1';
+    thumb.style.width = on.offsetWidth + 'px';
+    thumb.style.transform = 'translateX(' + on.offsetLeft + 'px)';
+  }
+
+  /* Seiten mit Gruppenbild: oben bleibt die Leiste leer, bis man am Bild vorbei ist. */
+  function syncHead() {
+    var app = $('screen-app'), view = $('view');
+    if (!app || !view) return;
+    app.classList.toggle('hero', !!state.group && (state.tab === 'group' || (state.tab === 'rank' && state.rankMode !== 'stats')));
+    app.classList.toggle('scrolled', view.scrollTop > 120);
   }
 
   /* Bewegung beim Oeffnen eines Reiters: Zahlen zaehlen hoch, Ring und Balken fuellen sich */
@@ -1444,7 +1476,9 @@
       view.classList.toggle('map-enter', animateMap);
       if (animateMap) view.setAttribute('data-dir', mapDirection); else view.removeAttribute('data-dir');
       leaveMap();
+      var mapSegments = soft ? null : captureSegPositions(view);
       view.innerHTML = Views.mapView(state);
+      slideSegIndicators(view, mapSegments);
       initMap();
       return;
     }
@@ -1462,6 +1496,7 @@
     view.innerHTML = html;
     slideSegIndicators(view, previousSegments);
     view.scrollTop = soft ? scroll : 0;
+    syncHead();
     if (soft || reducedMotion()) {
       Array.prototype.forEach.call(view.querySelectorAll('.gal-grid.flip'), function (g) { g.classList.remove('flip'); });
     }
@@ -1516,6 +1551,7 @@
 
   function openGroupSheet(kind) {
     if (!state.group) return;
+    state.person = null;
     if (kind === 'shop') { state.credit = null; state.creditErr = null; loadCredit(); }
     var html = Views.groupSheetView(kind, state);
     if (!html) return;
@@ -1526,6 +1562,69 @@
     document.body.style.overflow = 'hidden';
     paintBgThumbs(s);
     if (kind === 'profile') loadPush().catch(function (e) { logError('Push laden', e); });
+  }
+
+  /* ---------- Getränke einer Person (Rangliste, Verlauf, Mitglieder) ---------- */
+  function openPerson(uid) {
+    if (!state.group || !uid) return;
+    var hit = (state.members || []).filter(function (x) { return x.user_id === uid; })[0];
+    var row = (state.board || []).filter(function (x) { return x.user_id === uid; })[0];
+    var name = hit && hit.profiles ? hit.profiles.display_name : (row ? row.display_name : '?');
+    state.gsheet = null;
+    state.person = { gid: state.group.id, uid: uid, name: name, period: state.period, drinks: null, row: null, error: null, limit: 30, turn: 0 };
+    var s = $('sheet');
+    s.hidden = true;
+    s.innerHTML = '';
+    renderPerson();
+    return loadPerson();
+  }
+
+  function renderPerson() {
+    var p = state.person, s = $('sheet');
+    if (!p) return;
+    var body = s.querySelector('.sheet-body');
+    var top = body && !s.hidden ? body.scrollTop : 0;
+    var previous = s.hidden ? null : captureSegPositions(s);
+    s.innerHTML = Views.personSheetView(p, state);
+    showSheet(s);
+    document.body.style.overflow = 'hidden';
+    slideSegIndicators(s, previous);
+    hydratePhotos(s);
+    var nb = s.querySelector('.sheet-body');
+    if (nb) nb.scrollTop = top;
+  }
+
+  async function loadPerson() {
+    var p = state.person;
+    if (!p) return;
+    var turn = ++p.turn;
+    var stale = function () { return state.person !== p || p.turn !== turn || !$('sheet').querySelector('.person-card'); };
+    try {
+      if (!sb || !navigator.onLine) {
+        p.error = 'Ohne Netz sind die Getränke nicht abrufbar.';
+      } else {
+        var from = Logic.periodStart(p.period, new Date()), rows = [];
+        for (var off = 0; off < 3000; off += 500) {
+          var q = sb.from('drinks').select(DRINK_COLS).eq('group_id', p.gid).eq('user_id', p.uid);
+          if (from) q = q.gte('party_day', from);
+          var r = await q.order('created_at', { ascending: false }).range(off, off + 499);
+          if (r.error) throw r.error;
+          if (stale()) return;
+          rows = rows.concat(r.data || []);
+          if ((r.data || []).length < 500) break;
+        }
+        var b = await sb.rpc('leaderboard', { p_group: p.gid, p_from: from });
+        if (b.error) throw b.error;
+        if (stale()) return;
+        p.row = (b.data || []).filter(function (x) { return x.user_id === p.uid; })[0] || null;
+        p.drinks = rows;
+      }
+    } catch (e) {
+      logError('Getränke der Person', e);
+      if (stale()) return;
+      p.error = humanError(e);
+    }
+    if (!stale()) renderPerson();
   }
 
   function refreshGroupSheet() {
@@ -1892,6 +1991,8 @@
   function initScrollAids() {
     var view = $('view'), up = $('to-top'), skip = $('skip');
     if (!view) return;
+    view.addEventListener('scroll', syncHead, { passive: true });
+    window.addEventListener('resize', placeTabThumb);
     if (up) {
       view.addEventListener('scroll', function () { up.hidden = view.scrollTop < 600; }, { passive: true });
       up.addEventListener('click', function () {
@@ -2203,6 +2304,8 @@
 
   function closeSheet() {
     state.gsheet = null;
+    state.person = null;
+    state.pushHelp = false;
     stopChat();
     if (snd.source === 'log' || snd.source === 'try') stopSong();
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
@@ -2521,6 +2624,7 @@
     next[kind] = on;
     if (on && (await Notification.requestPermission()) !== 'granted') {
       toast('Mitteilungen sind blockiert. In den Geräte-Einstellungen für Rounds erlauben.', 'bad', 6000);
+      showPushHelp();
       return;
     }
     var reg = await navigator.serviceWorker.ready;
@@ -2543,7 +2647,18 @@
       if (r.error) throw r.error;
     }
     state.push = next;
-    toast('Gespeichert.', 'good');
+    if (!on) toast('Gespeichert.', 'good');
+    else if (showPushHelp()) toast('Gespeichert. Unten steht, wie Zahl und Banner angehen.', 'good', 5000);
+    else toast('Gespeichert. Zahl und Banner: Gruppe → Mein Profil & Gerät.', 'good', 6000);
+  }
+
+  function showPushHelp() {
+    state.pushHelp = true;
+    var d = $('sheet').querySelector('#push-help');
+    if (!d) return false;
+    d.open = true;
+    if (d.scrollIntoView) d.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    return true;
   }
 
   async function stopPush() {
@@ -4138,7 +4253,7 @@
       await refreshPending();
       render(true);
     },
-    'period': function (t) { state.period = t.getAttribute('data-period'); loadBoard(); },
+    'period': function (t) { state.period = t.getAttribute('data-period'); loadBoard(); render(false); },
     'map-period': function (t) { if (map) map.closePopup(); spotTurn++; state.mapPeriod = t.getAttribute('data-period'); loadMapData(); },
     'open-log': openLog,
     'open-counters': function () { return openCounters(); },
@@ -4282,6 +4397,41 @@
       playSong({ title: r.title, artist: r.artist, url: r.url, start: 0, len: Logic.SONG_LEN_MAX }, 'try');
     },
     'gsheet': function (t) { openGroupSheet(t.getAttribute('data-kind')); },
+    'person': function (t) { return openPerson(t.getAttribute('data-user')); },
+    'person-period': function (t) {
+      var p = state.person;
+      if (!p || p.period === t.getAttribute('data-period')) return;
+      p.period = t.getAttribute('data-period');
+      p.drinks = null; p.row = null; p.error = null; p.limit = 30;
+      renderPerson();
+      return loadPerson();
+    },
+    'person-reload': function () {
+      var p = state.person;
+      if (!p) return;
+      p.error = null; p.drinks = null;
+      renderPerson();
+      return loadPerson();
+    },
+    'person-more': function () {
+      if (!state.person) return;
+      state.person.limit += 30;
+      renderPerson();
+    },
+    'group-menu': function (t) {
+      var sel = $('group-select');
+      if (!sel) return;
+      openPick(sel, 'Gruppe wählen');
+      var d = $('pick');
+      if (!d || !d.open) return;
+      placePick(d, t);
+      // Unter dem Titel öffnen, damit der Name nicht halb verdeckt wird.
+      var r = t.getBoundingClientRect(), top = r.bottom + 8;
+      if (top + d.offsetHeight <= window.innerHeight - 10) {
+        d.style.top = top + 'px';
+        d.style.transformOrigin = '24px 0';
+      }
+    },
     'credit-reload': function () { state.credit = null; state.creditErr = null; refreshGroupSheet(); loadCredit(); },
     'buy-rank': async function (t) {
       var id = t.getAttribute('data-id'), r = Logic.rankInfo(id);
@@ -4556,6 +4706,7 @@
       if (e.target && e.target.id === 'admin-fold') state.adminOpen = e.target.open;
       if (e.target && e.target.id === 'manage-fold') state.manageOpen = e.target.open;
       if (e.target && e.target.id === 'rename-fold') state.renameOpen = e.target.open;
+      if (e.target && e.target.id === 'push-help') state.pushHelp = e.target.open;
     }, true);
     document.addEventListener('click', function (e) {
       if (Date.now() < swipeBlockUntil) { e.preventDefault(); return; }
@@ -4736,7 +4887,6 @@
         return;
       }
       if (e.target.id === 'health-switch') { setHealth(e.target.checked ? 'on' : 'off'); return; }
-      if (e.target.id === 'period-select') { state.period = e.target.value; loadBoard(); render(false); return; }
       if (e.target.id === 'geo-share') {
         if (state.log && state.log.geo) state.log.geo.share = e.target.checked;
         if (state.log && $('log-more-sum')) $('log-more-sum').textContent = Views.moreLabel(state.log);
