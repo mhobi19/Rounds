@@ -1,0 +1,49 @@
+/* Rounds: Neuigkeiten. Neuer Eintrag kommt oben dazu, v ist die Nummer aus sw.js. */
+(function (root) {
+  'use strict';
+  var LIST = [
+    { v: 75, date: '29. Dezember', title: 'Ränge mit Auftritt', items: [
+      'Wer einen Rang trägt, bekommt beim Öffnen seines Fotos eine eigene Animation. Je höher der Rang, desto größer.',
+      'Im Rang-Shop ein Abzeichen antippen, um die Animation vorher anzusehen.',
+      'Beim Eintragen läuft eine Animation passend zum Getränk.',
+      'Neuigkeiten erscheinen einmal nach einem Update und stehen unter Gruppe.'] },
+    { v: 74, date: '28. Dezember', title: 'Neues Aussehen', items: [
+      'Namen antippen zeigt die Getränke der Person.',
+      'Anleitung, wie du Mitteilungen auf dem Handy einschaltest.',
+      'Ruhigeres Design mit schwebender Leiste unten.'] },
+    { v: 73, date: '27. Dezember', title: 'Chat und Gruppe', items: [
+      'Jede Gruppe kann ein eigenes Bild haben.',
+      'Chat direkt in der Rangliste, mit Getränken, Prost und Schnellantworten.',
+      'Mitteilungen für Chat und Getränke, anfangs ausgeschaltet.',
+      'Zahl ungelesener Nachrichten am App-Symbol.',
+      'Marker auf der Karte antippen zoomt heran und zeigt die Fotos.',
+      'Song direkt beim Foto aussuchen.',
+      'Schnellerer Start, ältere Abende eingeklappt, mehr Schutz für Fotos.'] },
+    { v: 64, date: '26. Dezember', title: 'Optik', items: [
+      'Fragen zu deinen Daten kommen als eigenes Fenster.',
+      'Glas-Optik, neue Schalter und Auswahlmenüs.',
+      'Überarbeitete Einführung und Startbildschirm.',
+      'Helle Karte.',
+      'Passwort beim Eingeben anzeigen.'] },
+    { v: 55, date: '25. Dezember', title: 'Shots und Entwickler', items: [
+      'Whiskey und Mexikaner als Schnellwahl für Shots.',
+      'Neue Punkte für Shots.',
+      'Seite über den Entwickler.'] },
+    { v: 52, date: '24. Dezember', title: 'Credits und Ränge', items: [
+      'Credits sammeln und zwölf Ränge kaufen.',
+      'Monatswertung in deiner Gruppe.',
+      'Einführung beim ersten Start.',
+      'Standort pro Foto abwählbar.',
+      'Datenschutz und Impressum.',
+      'Aufgeräumte Bedienung, kein doppeltes Eintragen mehr.'] }
+  ];
+  function latest() { return LIST[0].v; }
+  /* Ohne gemerkten Stand nur der neueste Eintrag, sonst alles Neuere. */
+  function unseen(seen) {
+    var n = Number(seen) || 0;
+    if (!n) return LIST.slice(0, 1);
+    return LIST.filter(function (e) { return e.v > n; });
+  }
+  root.RoundsNotes = { LIST: LIST, latest: latest, unseen: unseen };
+  if (typeof module === 'object' && module.exports) module.exports = root.RoundsNotes;
+})(typeof window !== 'undefined' ? window : globalThis);

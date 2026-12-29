@@ -2251,6 +2251,36 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 .mcard .members li+li{border-top:.5px solid var(--sep)}
 .gsec > .bgpick + p{margin:0 16px}
 /*D50END*/
+/*P51*/
+.rfx{position:absolute;inset:0;pointer-events:none;overflow:hidden;padding-top:env(safe-area-inset-top);z-index:1}
+.rfx.preview{position:fixed;z-index:85;pointer-events:auto;cursor:pointer}
+.rfx>i,.rfx>canvas{position:absolute;pointer-events:none}
+.rfx>canvas{inset:0;width:100%;height:100%}
+.rfx-dim,.rfx-flash,.rfx-frame{inset:0}
+.rfx-dim{background:oklch(.12 .04 12)}
+.rfx.preview{background:rgba(14,4,8,.82)}
+.rfx-flash{background:oklch(.96 .05 90);opacity:0}
+.rfx-frame{opacity:0;box-shadow:inset 0 0 0 3px #e0ac4f,inset 0 0 0 7px rgba(60,20,8,.85),inset 0 0 0 8px #e0ac4f}
+.rfx-rays{left:50%;top:44%;width:190vmax;height:190vmax;opacity:0;transform:translate(-50%,-50%);background:repeating-conic-gradient(rgba(241,194,103,.3) 0 6deg,transparent 6deg 20deg);-webkit-mask:radial-gradient(closest-side,#000 8%,transparent 55%);mask:radial-gradient(closest-side,#000 8%,transparent 55%)}
+.rfx-ring{left:50%;top:44%;width:38vmin;height:38vmin;border:2px solid #f1c267;border-radius:50%;opacity:0}
+.rfx-badge{position:absolute;left:50%;top:44%;aspect-ratio:1;transform:translate(-50%,-50%);opacity:0}
+.rfx-badge svg,.rfx-seal svg{width:100%;height:100%;display:block;overflow:visible}
+.rfx-name{position:absolute;left:12px;right:12px;top:66%;text-align:center;color:#fff;opacity:0;font:700 34px/1.15 ui-rounded,-apple-system,system-ui,sans-serif;text-shadow:0 2px 14px #000}
+.rfx.t4 .rfx-name{font-size:42px;color:#ffe7b0;top:68%}
+.rfx-name small{display:block;margin-top:4px;font:500 14px -apple-system,system-ui,sans-serif;color:#d9bd8a;letter-spacing:0}
+.rfx-hint{position:absolute;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));margin:0;text-align:center;color:#cbb9b0;font-size:13px}
+.rfx-seal{position:absolute;left:14px;top:calc(14px + env(safe-area-inset-top));width:52px;height:52px;padding:6px;border-radius:50%;border:1px solid rgba(224,172,79,.55);background:rgba(20,8,12,.75);pointer-events:auto;cursor:pointer}
+.rfx-seal:active,.rk-look:active{transform:scale(.94)}
+.rk-look{background:none;border:0;padding:0;cursor:pointer;border-radius:10px}
+.dfx{position:fixed;inset:0;z-index:75;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;opacity:0;background:rgba(22,6,11,.93)}
+.dfx-glass{width:150px}
+.dfx-glass svg{width:100%;display:block;overflow:visible}
+.dfx-num{text-align:center;color:#fff;font:700 54px/1 ui-rounded,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.dfx-num small{display:block;margin-top:6px;font:500 15px -apple-system,system-ui,sans-serif;color:#d9bd8a}
+.pn small{color:var(--mut)}
+.pn h3{margin:2px 0 8px}
+.pn ul{margin:0;padding-left:18px;display:grid;gap:6px;line-height:1.4}
+/*P51END*/
 </style>
 </head>
 <body>
@@ -2422,6 +2452,8 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 <script src="stories-ui.js"></script>
 <script src="developer.js"></script>
 <script src="tutorial.js"></script>
+<script src="fx.js"></script>
+<script src="patchnotes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

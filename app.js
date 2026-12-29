@@ -923,7 +923,25 @@
     return Logic.galleryItems(state.galDrinks || [], Logic.galleryPick(days, state.galDay), members);
   }
 
-  function showLightbox(url, cap, nav, song) {
+  var rankSeen = {};
+  /* Der Speicherpfad ist Gruppe/Person/Datei, daraus kommt die Person zum Foto. */
+  function lightboxRank(path, replay) {
+    var fx = window.RoundsFx;
+    if (!fx) return;
+    fx.stopRank();
+    var uid = String(path || '').split('/')[1];
+    var r = uid && state.ranks ? Logic.rankInfo(state.ranks[uid]) : null;
+    if (!r) return;
+    var first = replay || !rankSeen[path];
+    rankSeen[path] = true;
+    try {
+      fx.rank($('lightbox'), { tier: r.tier, step: r.step, name: r.name, svg: Views.rankSvg(r.id, true), sealOnly: !first });
+    } catch (e) { logError('Rang-Animation', e); }
+  }
+
+  var lightboxPath = null;
+
+  function showLightbox(url, cap, nav, song, path) {
     var lb = $('lightbox');
     lb.querySelector('img').src = url;
     var c = $('lightbox-cap');
@@ -931,6 +949,8 @@
     c.hidden = !cap;
     Array.prototype.forEach.call(lb.querySelectorAll('.lb-nav'), function (b) { b.hidden = !nav; });
     lb.hidden = false;
+    lightboxPath = path || null;
+    lightboxRank(lightboxPath, false);
     var pill = $('lightbox-song');
     if (song) {
       pill.querySelector('span').textContent = Logic.songLabel(song);
@@ -951,6 +971,7 @@
 
   function closeLightbox() {
     $('lightbox').hidden = true;
+    if (window.RoundsFx) window.RoundsFx.stopRank();
     stopSong();
   }
 
@@ -972,7 +993,7 @@
     if (!c) { toast('Foto lädt noch. Bitte kurz warten.'); return; }
     gal.i = idx;
     var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
-    showLightbox(c.url, name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.clock(d.created_at) + ' Uhr · ' + (idx + 1) + ' von ' + list.length, list.length > 1, Logic.songFromDrink(d));
+    showLightbox(c.url, name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.clock(d.created_at) + ' Uhr · ' + (idx + 1) + ' von ' + list.length, list.length > 1, Logic.songFromDrink(d), d.photo_path);
   }
 
   function renderGroupSelect() {
@@ -1095,6 +1116,7 @@
     hideConsent();
     render(true);
     if (window.RoundsTutorial && state.group && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
+    maybeNotes();
     if (p.usage === 'off') {
       var r = await sb.rpc('forget_usage');
       if (r.error) logError('Nutzung löschen', r.error);
@@ -1189,6 +1211,7 @@
       render(!!soft && !first);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
       if (window.RoundsTutorial && state.tab === 'rank' && state.rankMode !== 'stats') window.RoundsTutorial.maybeStart(state.uid);
+      if (state.tab === 'rank' && !state.consent) maybeNotes();
       if (state.rankMode === 'stats' && !soft) loadStats();
       if (state.tab === 'feed' && state.feedMode === 'gallery' && !soft) loadGallery();
     } catch (e) {
@@ -1536,6 +1559,14 @@
     render(true);
   }
 
+  function rankShow(id) {
+    var r = Logic.rankInfo(id);
+    if (!r || !window.RoundsFx) return;
+    try {
+      window.RoundsFx.rank(document.body, { tier: r.tier, step: r.step, name: r.name, svg: Views.rankSvg(r.id, true), preview: true });
+    } catch (e) { logError('Rang-Vorschau', e); }
+  }
+
   async function creditCall(fn, args, okMsg) {
     if (state.creditBusy) return;
     state.creditBusy = true;
@@ -1546,7 +1577,25 @@
       if (okMsg) toast(okMsg, 'good');
       refreshGroupSheet();
       render(true);
+      if (fn === 'buy_rank') rankShow(args.p_item);
     } finally { state.creditBusy = false; }
+  }
+
+  var NOTES_KEY = 'rounds_notes_v';
+  /* Einmal nach einem Update zeigen, aber nie über etwas anderes. */
+  function maybeNotes() {
+    var N = window.RoundsNotes;
+    if (!N || !state.group || !state.uid) return;
+    try {
+      var seen = Number(localStorage.getItem(NOTES_KEY)) || 0;
+      if (seen >= N.latest()) return;
+      if (window.RoundsTutorial && !window.RoundsTutorial.isDone(state.uid)) { localStorage.setItem(NOTES_KEY, String(N.latest())); return; }
+      var busy = ['consent', 'sheet', 'wrapped', 'camera', 'lightbox'].some(function (id) { var n = $(id); return n && !n.hidden; });
+      if (busy) return;
+      state.notes = N.unseen(seen);
+      openGroupSheet('notes');
+      localStorage.setItem(NOTES_KEY, String(N.latest()));
+    } catch (e) { logError('Neuigkeiten', e); }
   }
 
   function openGroupSheet(kind) {
@@ -2194,7 +2243,7 @@
         if (!photo) { toast('Foto lädt noch. Bitte kurz warten.'); return; }
         var d = findDrinkByPath(path);
         var name = d && d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
-        showLightbox(photo.url, d ? name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.timeAgo(d.created_at, new Date()) : '', false, Logic.songFromDrink(d));
+        showLightbox(photo.url, d ? name + ' · ' + Logic.drinkLabel(d) + ' · ' + Logic.timeAgo(d.created_at, new Date()) : '', false, Logic.songFromDrink(d), path);
       });
     });
   }
@@ -3464,8 +3513,17 @@
     } catch (e) { logError('Bläschen', e); }
   }
 
-  function fxCelebrate() {
-    fxBubbles();
+  function fxCelebrate(drink, res) {
+    /* Ohne fx.js bleiben die Bläschen. */
+    if (window.RoundsFx) {
+      try {
+        window.RoundsFx.drink({
+          category: drink.category, name: drink.name,
+          big: res ? '+' + Logic.fmt(res.points) : 'Prost',
+          sub: res ? (Number(res.streak) > 1 ? 'Punkte, Streak ×' + Logic.fmt(res.streak) : 'Punkte') : 'auf dem Gerät gespeichert'
+        });
+      } catch (e) { logError('Getränk-Animation', e); }
+    } else fxBubbles();
     fxClink();
     try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { logError('Vibration', e); }
   }
@@ -3731,7 +3789,7 @@
       } else {
         toast('+' + Logic.fmt(res.points) + ' Punkte', 'good');
       }
-      if (!(res.capped && Number(res.points) <= 0)) fxCelebrate();
+      if (!(res.capped && Number(res.points) <= 0)) fxCelebrate(item.drink, res);
       await refreshGroupData(false);
       maybeHeimweg();
     } catch (e) {
@@ -3743,7 +3801,7 @@
           await refreshPending();
           render(false);
           toast('Kein Netz. Das Getränk ist auf deinem Gerät gespeichert und wird gesendet, sobald du online bist.', 'good', 6000);
-          fxCelebrate();
+          fxCelebrate(item.drink, null);
           maybeHeimweg();
           return;
         } catch (qe) {
@@ -4359,7 +4417,7 @@
     'zoom': function (t) {
       var c = photoCache[t.getAttribute('data-path')];
       if (!c) return;
-      showLightbox(c.url, '', false, Logic.songFromDrink(findDrinkByPath(t.getAttribute('data-path'))));
+      showLightbox(c.url, '', false, Logic.songFromDrink(findDrinkByPath(t.getAttribute('data-path'))), t.getAttribute('data-path'));
     },
     'feedmode': function (t) {
       var nextMode = t.getAttribute('data-mode') === 'gallery' ? 'gallery' : 'feed';
@@ -4375,6 +4433,8 @@
     'gal-prev': function () { openGal(gal.i - 1); },
     'gal-next': function () { openGal(gal.i + 1); },
     'zoom-close': closeLightbox,
+    'rank-replay': function () { lightboxRank(lightboxPath, true); },
+    'rank-preview': function (t) { rankShow(t.getAttribute('data-id')); },
     'song-toggle': toggleSong,
     'song-open': function () {
       var ls = state.log; if (!ls) return;
@@ -4396,7 +4456,11 @@
       if (snd.playing && snd.source === 'try' && snd.song && snd.song.url === r.url) { stopSong(); return; }
       playSong({ title: r.title, artist: r.artist, url: r.url, start: 0, len: Logic.SONG_LEN_MAX }, 'try');
     },
-    'gsheet': function (t) { openGroupSheet(t.getAttribute('data-kind')); },
+    'gsheet': function (t) {
+      var kind = t.getAttribute('data-kind');
+      if (kind === 'notes') state.notes = null;
+      openGroupSheet(kind);
+    },
     'person': function (t) { return openPerson(t.getAttribute('data-user')); },
     'person-period': function (t) {
       var p = state.person;

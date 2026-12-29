@@ -838,6 +838,7 @@
       grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
       grow('', 'user', 'Über den Entwickler', 'Wer hinter Rounds steckt', 'dev-open') +
+      grow('notes', 'list', 'Neuigkeiten', 'Was sich geändert hat') +
       grow('help', 'info', 'Erklärungen', 'Punkte, Streak' + (canInstall ? ', App installieren' : '')) +
     '</div>';
 
@@ -976,11 +977,13 @@
     } else if (!nx) {
       html += '<p class="tiny muted">Du hast alle Ränge.</p>';
     }
+    html += '<p class="tiny muted">So erscheint dein Rang auf deinen Fotos. Abzeichen antippen zum Ansehen.</p>';
     for (var t = 1; t <= 4; t++) {
       html += '<section class="cr-tier"><h3>Stufe ' + Logic.TIER_ROMAN[t - 1] + ' <small>' + esc(Logic.TIER_NAMES[t - 1]) + '</small></h3><div class="cr-grid">';
       Logic.RANKS.filter(function (r) { return r.tier === t; }).forEach(function (r) {
         var have = !!owned[r.id], on = c.equipped === r.id;
-        html += '<div class="rk-card t' + t + (on ? ' on' : '') + (have ? '' : ' locked') + '">' + rankSvg(r.id, true) +
+        html += '<div class="rk-card t' + t + (on ? ' on' : '') + (have ? '' : ' locked') + '">' +
+          '<button type="button" class="rk-look" data-action="rank-preview" data-id="' + esc(r.id) + '" aria-label="' + esc('Animation für ' + r.name + ' ansehen') + '">' + rankSvg(r.id, true) + '</button>' +
           '<b>' + esc(r.name) + '</b><span>' + (have ? (on ? 'Aktiv' : 'Im Besitz') : Logic.money(price[r.id] || 0)) + '</span>' +
           (have
             ? '<button type="button" class="btn ghost" data-action="equip-rank" data-id="' + (on ? '' : esc(r.id)) + '">' + (on ? 'Ablegen' : 'Tragen') + '</button>'
@@ -1080,6 +1083,16 @@
         '<section class="gsec set"><h3>Konto</h3><div class="igroup">' +
           '<button class="btn ghost wide" data-action="logout">Abmelden</button>' +
           '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></div></section>');
+    }
+
+    if (kind === 'notes') {
+      var all = typeof window !== 'undefined' && window.RoundsNotes ? window.RoundsNotes.LIST : [];
+      var list = state.notes || all;
+      return gsheet(state.notes ? 'Neu in Rounds' : 'Neuigkeiten', list.map(function (n) {
+        return '<section class="gsec pn"><small>' + esc(n.date) + '</small><h3>' + esc(n.title) + '</h3><ul>' +
+          n.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></section>';
+      }).join('') + (state.notes ? '<button type="button" class="btn primary wide" data-action="close-sheet">Weiter</button>' +
+        '<button type="button" class="linkbtn" data-action="gsheet" data-kind="notes">Ältere Neuigkeiten</button>' : ''));
     }
 
     if (kind === 'help') {
@@ -1541,6 +1554,7 @@
   return {
     icon: icon,
     ill: ill,
+    rankSvg: rankSvg,
     emptyBlock: emptyBlock,
     authView: authView,
     noGroupView: noGroupView,
