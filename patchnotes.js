@@ -6,7 +6,8 @@
       'Wer einen Rang trägt, bekommt beim Öffnen seines Fotos eine eigene Animation. Je höher der Rang, desto größer.',
       'Im Rang-Shop ein Abzeichen antippen, um die Animation vorher anzusehen.',
       'Beim Eintragen läuft eine Animation passend zum Getränk.',
-      'Neuigkeiten erscheinen einmal nach einem Update und stehen unter Gruppe.'] },
+      'Neuigkeiten erscheinen einmal nach einem Update und stehen unter Gruppe.',
+      'Namen auf den Getränkekarten stehen mittig und vollständig.'] },
     { v: 74, date: '28. Dezember', title: 'Neues Aussehen', items: [
       'Namen antippen zeigt die Getränke der Person.',
       'Anleitung, wie du Mitteilungen auf dem Handy einschaltest.',
