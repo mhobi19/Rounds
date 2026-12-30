@@ -167,6 +167,63 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
+  /* Mein Weg: alles wird aus den eigenen Einträgen gezählt, nichts geschätzt. */
+  var MARKS = [1, 3, 5, 10, 15, 25, 40, 60, 100, 150, 250, 400];
+  function prevMonthKey(key) {
+    var y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7)) - 1;
+    if (m < 1) { y -= 1; m = 12; }
+    return y + '-' + pad(m);
+  }
+  function wayStats(rows, today) {
+    var days = {}, months = {}, spots = {}, first = null;
+    (rows || []).forEach(function (d) {
+      var day = d.party_day;
+      if (!day) return;
+      days[day] = 1;
+      if (!first || day < first) first = day;
+      var mk = String(day).slice(0, 7), m = months[mk] || (months[mk] = { days: {}, drinks: 0, points: 0 });
+      m.days[day] = 1; m.drinks += 1; m.points += Number(d.points) || 0;
+      if (d.lat != null && d.lng != null) spots[Math.round(d.lat * 100) + ',' + Math.round(d.lng * 100)] = 1;
+    });
+    var cur = String(today).slice(0, 7), prev = prevMonthKey(cur);
+    function pickMonth(k) {
+      var m = months[k];
+      return { evenings: m ? Object.keys(m.days).length : 0, drinks: m ? m.drinks : 0, points: m ? Math.round(m.points * 10) / 10 : 0 };
+    }
+    var evenings = Object.keys(days).length, next = null, last = 0;
+    for (var i = 0; i < MARKS.length; i++) {
+      if (MARKS[i] <= evenings) last = MARKS[i]; else { next = MARKS[i]; break; }
+    }
+    var dayNo = Number(String(today).slice(8, 10)) || 1, before = 0;
+    if (months[cur]) Object.keys(months[cur].days).forEach(function (k) { if (k < today) before += 1; });
+    return {
+      evenings: evenings, places: Object.keys(spots).length, first: first,
+      month: pickMonth(cur), prevMonth: pickMonth(prev),
+      noDrinkDays: Math.max(0, dayNo - 1 - before),
+      mark: { last: last, next: next, share: next ? (evenings - last) / (next - last) : 1 }
+    };
+  }
+
+  /* goal: { kind: 'max' | 'min', n }, n: Abende in diesem Monat */
+  function goalStatus(goal, n) {
+    if (!goal || !(goal.n > 0)) return null;
+    var left = goal.n - n, share = Math.min(1, n / goal.n);
+    function abende(k) { return k + (k === 1 ? ' Abend' : ' Abende'); }
+    if (goal.kind === 'min') return { share: share, done: left <= 0, text: left <= 0 ? 'Ziel erreicht' : 'Noch ' + abende(left) + ' bis zum Ziel' };
+    return { share: share, done: n <= goal.n, text: n > goal.n ? 'Ziel überschritten' : (left === 0 ? 'Obergrenze erreicht' : 'Noch ' + abende(left) + ' bis zur Obergrenze') };
+  }
+
+  /* Glücksrad: Zeiger oben. Gibt den Winkel zurück, bei dem Feld pick unter dem Zeiger steht. jitter: -0.5 bis 0.5 */
+  function wheelTarget(n, pick, from, turns, jitter) {
+    var seg = 360 / n, base = 360 - (pick + 0.5 + (jitter || 0) * 0.7) * seg;
+    var b = ((base % 360) + 360) % 360;
+    return Math.ceil((from + 360 * turns - b) / 360) * 360 + b;
+  }
+  function wheelSlice(n, rot) {
+    var seg = 360 / n, a = (360 - (((rot % 360) + 360) % 360)) % 360;
+    return Math.min(n - 1, Math.floor(a / seg));
+  }
+
   function periodStart(period, now) {
     if (period === 'heute') return partyDay(now);
     if (period === 'woche') return partyDay(new Date(now.getTime() - 6 * 24 * 3600 * 1000));
@@ -1013,6 +1070,10 @@
     alcoholGrams: alcoholGrams,
     awardPoints: awardPoints,
     partyDay: partyDay,
+    wayStats: wayStats,
+    goalStatus: goalStatus,
+    wheelTarget: wheelTarget,
+    wheelSlice: wheelSlice,
     periodStart: periodStart,
     RANKS: RANKS,
     TIER_NAMES: TIER_NAMES,

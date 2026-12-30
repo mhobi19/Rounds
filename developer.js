@@ -8,7 +8,7 @@
     hoodie: { title: 'TwoJeys „Icon Hoodie Anthracite“', text: '100 % Baumwolle, 130 €', url: 'https://twojeys.com/products/icon-washed-anthracite-hoodie' }
   };
   var W = 768, H = 1024, TW = 192, TH = 256;
-  var root = null, stop = null, unbind = null, turnKeys = null;
+  var root = null, stop = null, unbind = null, turnKeys = null, mzStop = null;
 
   function el(tag, cls, parent, text) {
     var e = document.createElement(tag);
@@ -34,6 +34,8 @@
     unbind = null;
     if (turnKeys) document.removeEventListener('keydown', turnKeys);
     turnKeys = null;
+    if (mzStop) mzStop();
+    mzStop = null;
     root.remove();
     root = null;
   }
@@ -106,6 +108,7 @@
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Über den Entwickler');
     var me = root;
+    mzStop = window.RoundsMuutze ? window.RoundsMuutze.peekLoop(root) : null;
 
     el('div', 'dev-steps', root);
     var topo = svg('svg', { 'class': 'dev-topo', viewBox: '0 0 1000 1000', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' }, root);

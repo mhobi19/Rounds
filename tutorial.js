@@ -13,7 +13,7 @@
     { target: '.tabs [data-tab="feed"]', tab: 'feed', title: 'Verlauf', text: 'Alle Getränke mit Foto. Hier findest du auch die Galerie und die Night Memories.' },
     { target: '.tabs [data-tab="map"]', tab: 'map', title: 'Karte', text: 'Zeigt, wo getrunken wurde, sofern der Standort geteilt ist.' },
     { target: '.chat-btn', title: 'Chat', text: 'Nachrichten an deine Gruppe.' },
-    { target: '.tabs [data-tab="group"]', tab: 'group', title: 'Gruppe', text: 'Einladungscode, Mitglieder, Limits und dein Profil. Weitere Gruppen findest du oben beim Gruppennamen.' },
+    { target: '.tabs [data-tab="group"]', tab: 'group', title: 'Gruppe', text: 'Einladungscode, Mitglieder, Limits und dein Profil. Dort liegen auch Mein Weg und das Glücksrad. Weitere Gruppen findest du oben beim Gruppennamen.' },
     { target: '[data-kind="help"]', tab: 'group', title: 'Nochmal ansehen', text: 'Unter Erklärungen kannst du diese Einführung jederzeit neu starten.' }
   ];
 
@@ -26,7 +26,7 @@
     catch (e) { console.warn('Einführung speichern', e); }
   }
 
-  var el = null, index = 0, user = null, timer = null;
+  var el = null, index = 0, user = null, timer = null, mz = null;
 
   function $(sel) { return el.querySelector(sel); }
   function visible(node) { return !!node && !node.hidden && node.getBoundingClientRect().width > 0; }
@@ -38,7 +38,7 @@
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-labelledby', 'tut-title');
     el.innerHTML = '<div class="tut-hole" hidden></div><button type="button" class="tut-tap" aria-label="Hier tippen" hidden></button>' +
-      '<div class="tut-card"><div class="prog" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100"><i></i></div><small class="tut-count"></small><h2 id="tut-title"></h2><p class="tut-text"></p>' +
+      '<div class="tut-card"><div class="tut-mz" aria-hidden="true"></div><div class="prog" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100"><i></i></div><small class="tut-count"></small><h2 id="tut-title"></h2><p class="tut-text"></p>' +
       '<div class="tut-practice" hidden><div class="tut-drinks">' +
         '<button type="button" data-drink="Bier" aria-pressed="false">Bier</button>' +
         '<button type="button" data-drink="Wein" aria-pressed="false">Wein</button>' +
@@ -58,6 +58,10 @@
       });
     });
     document.body.appendChild(el);
+    if (root.RoundsMuutze) {
+      mz = root.RoundsMuutze.mount($('.tut-mz'), { mode: 'wave', loop: true });
+      try { localStorage.setItem('rounds_mz_met', '1'); } catch (e) { console.warn('Muutze merken', e); }
+    }
   }
 
   function place() {
@@ -93,6 +97,7 @@
     }
     var target = step.target ? document.querySelector(step.target) : null;
     if (step.target && !step.tap && !visible(target)) { next(); return; }
+    if (mz) mz.play(index === 0 || index === STEPS.length - 1 ? 'wave' : 'idle', true);
     var left = STEPS.length - 1 - index;
     $('.tut-count').textContent = left === 0 ? 'Letzter Schritt' : (left <= 2 ? 'Noch ' + left : (index + 1) + ' von ' + STEPS.length);
     var pct = Math.round((index + 2) / (STEPS.length + 1) * 100);
@@ -136,6 +141,7 @@
     if (!el) return;
     clearTimeout(timer);
     window.removeEventListener('resize', place);
+    if (mz) { mz.destroy(); mz = null; }
     el.remove(); el = null;
     var app = document.getElementById('screen-app');
     if (app) app.inert = false;

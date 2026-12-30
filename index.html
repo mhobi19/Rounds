@@ -2286,6 +2286,72 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 .cat-name{display:flex;align-items:center;justify-content:center;min-height:2.3em;width:100%;text-wrap:balance}
 .cat-meta{white-space:nowrap}
 /*P51BEND*/
+/*P52*/
+.mz{display:block;position:relative;width:var(--mz,112px);aspect-ratio:320/263;background-repeat:no-repeat;pointer-events:none;opacity:0;transition:opacity .3s;filter:drop-shadow(0 6px 10px rgba(0,0,0,.35))}
+.mz.ready{opacity:1}
+.tut-mz{position:absolute;right:10px;bottom:calc(100% - 24px);width:112px;pointer-events:none}
+.tut-card.high .tut-mz{bottom:auto;top:calc(100% - 24px)}
+.mz-peek{position:absolute;right:0;top:var(--y,40%);width:150px;z-index:3;pointer-events:none;transform:translateX(108%) rotate(-7deg);transition:transform .55s cubic-bezier(.2,1.15,.3,1)}
+.mz-peek .mz{--mz:150px;width:150px}
+.mz-peek.in{transform:translateX(14%) rotate(-7deg)}
+.mz-peek.l{right:auto;left:0;transform:translateX(-108%) scaleX(-1) rotate(-7deg)}
+.mz-peek.l.in{transform:translateX(-14%) scaleX(-1) rotate(-7deg)}
+.pn-hero{display:flex;align-items:center;gap:6px;margin:-4px 0 10px}
+.pn-hero .mz{--mz:104px;flex:none}
+.pn-hero>div:last-child{display:grid;gap:2px}
+.pn-hero b{font-size:20px;line-height:1.2}
+.pn-hero span{color:var(--mut);font-size:14px;line-height:1.35}
+.wchips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px}
+.wchip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;border:0;background:var(--s2);color:var(--tx);font:inherit;font-size:14px;cursor:pointer;transition:transform .4s var(--spring),opacity .2s}
+.wchip[aria-pressed=false]{opacity:.42}
+.wchip:active{transform:scale(.95)}
+.wchip:focus-visible,.wseg button:focus-visible,.wstep button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.wheel{width:min(80vw,330px);margin:10px auto 4px}
+.wheel-svg{display:block;width:100%;height:auto;overflow:visible;filter:drop-shadow(0 14px 26px rgba(0,0,0,.45))}
+.wheel-t{font:700 11px ui-rounded,-apple-system,system-ui,sans-serif;fill:#2a0d14;pointer-events:none}
+.wheel-pt{transform-box:fill-box;transform-origin:50% 8%}
+.wheel-pt.tick{animation:wpt .12s ease-out}
+@keyframes wpt{0%{transform:rotate(0)}40%{transform:rotate(-16deg)}100%{transform:rotate(0)}}
+.wheel-res{display:flex;align-items:center;justify-content:center;gap:10px;min-height:92px;margin:6px 0;text-align:left}
+.wheel-res .who{display:grid;gap:2px}
+.wheel-res .who b{font:700 26px/1.15 ui-rounded,-apple-system,system-ui,sans-serif}
+.wheel-res .who span{color:var(--mut);font-size:14px}
+.wheel-res .mz{--mz:92px}
+.way-hero{display:grid;justify-items:center;gap:6px;margin:6px 0 14px}
+.way-ring{position:relative;width:176px;height:176px}
+.way-ring svg{display:block;width:100%;height:100%;transform:rotate(-90deg)}
+.way-ring .trk{stroke:rgba(255,255,255,.1)}
+.way-ring .prg{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)}
+.way-n{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.way-n b{font:700 52px/1 ui-rounded,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.way-n small{color:var(--mut);font-size:13px;margin-top:4px}
+.way-hero p{margin:0;color:var(--mut);font-size:14px;text-align:center}
+.way-list{background:var(--s1);border-radius:18px;padding:4px 16px;margin:0 0 14px}
+.way-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:13px 0}
+.way-row+.way-row{box-shadow:0 -1px 0 var(--line)}
+.way-row span{color:var(--tx)}
+.way-row b{font-variant-numeric:tabular-nums;font-weight:600}
+.way-row small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.way-card{background:var(--s1);border-radius:18px;padding:16px;margin:0 0 14px;display:grid;gap:10px}
+.way-card h3{margin:0;font-size:16px}
+.way-cmp{display:grid;grid-template-columns:96px 1fr auto;align-items:center;gap:10px;font-size:14px}
+.way-cmp span{color:var(--mut)}
+.way-cmp i{display:block;height:8px;border-radius:99px;background:var(--gold);width:var(--w,0%);min-width:4px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.way-cmp.old i{background:rgba(255,255,255,.22)}
+.way-cmp b{font-variant-numeric:tabular-nums;font-weight:600}
+.way-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.way-bar i{display:block;height:100%;width:var(--w,0%);background:var(--gold);border-radius:99px;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.wseg{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:12px;background:rgba(255,255,255,.08);gap:2px}
+.wseg button{border:0;border-radius:10px;padding:8px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer;transition:background-color .2s,color .2s}
+.wseg button[aria-pressed=true]{background:var(--s2);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.wstep{display:flex;align-items:center;justify-content:space-between}
+.wstep button{width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);display:grid;place-items:center;cursor:pointer;transition:transform .4s var(--spring)}
+.wstep button:active{transform:scale(.92)}
+.wstep span{text-align:center;display:grid}
+.wstep b{font:700 30px/1 ui-rounded,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wstep small{color:var(--mut);font-size:12px}
+@media (prefers-reduced-motion:reduce){.mz-peek,.way-ring .prg,.way-cmp i,.way-bar i{transition:none}.wheel-pt.tick{animation:none}}
+/*P52END*/
 </style>
 </head>
 <body>
@@ -2358,6 +2424,8 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+<symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.8"/><path d="M12 3v7.2M12 13.8V21M3 12h7.2M13.8 12H21M5.6 5.6l5.1 5.1M13.3 13.3l5.1 5.1M18.4 5.6l-5.1 5.1M10.7 13.3l-5.1 5.1"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.8"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/></symbol>
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
 </svg>
@@ -2458,6 +2526,7 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 <script src="developer.js"></script>
 <script src="tutorial.js"></script>
 <script src="fx.js"></script>
+<script src="muutze.js"></script>
 <script src="patchnotes.js"></script>
 <script src="app.js"></script>
 </body>

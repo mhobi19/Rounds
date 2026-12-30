@@ -835,6 +835,8 @@
       (isAdmin
         ? grow('manage', 'sliders', 'Gruppe verwalten', 'Name, Limits, Streak, Code, Sicherung')
         : grow('', 'x', 'Gruppe verlassen', 'Deine Getränke und Fotos dort werden gelöscht', 'leave-group')) +
+      grow('way', 'route', 'Mein Weg', 'Abende, Orte und dein Ziel') +
+      grow('wheel', 'wheel', 'Glücksrad', 'Wer zahlt die nächste Runde?') +
       grow('shop', 'trophy', 'Credits & Ränge', state.credit ? Logic.money(state.credit.balance) + ' Credits, Ränge kaufen und tragen' : 'Ränge kaufen und tragen') +
       grow('profile', 'user', 'Mein Profil & Gerät', 'Name, Kamera, Hintergrund, Abmelden') +
       grow('', 'user', 'Über den Entwickler', 'Wer hinter Rounds steckt', 'dev-open') +
@@ -942,6 +944,98 @@
     }).join('');
     if (p.drinks.length > shown.length) body += '<button type="button" class="btn wide" data-action="person-more">Mehr anzeigen (' + (p.drinks.length - shown.length) + ')</button>';
     return sheetShell(p.name, head, body);
+  }
+
+  var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  function longDay(d) {
+    var p = String(d || '').split('-');
+    return p.length === 3 ? Number(p[2]) + '. ' + MONTHS[Number(p[1]) - 1] + ' ' + p[0] : '–';
+  }
+  function abende(n) { return n + (n === 1 ? ' Abend' : ' Abende'); }
+
+  /* Glücksrad: Zeiger oben, Felder im Uhrzeigersinn ab oben. */
+  function wheelItems(state) {
+    var w = state.wheel || { ids: [] };
+    return sortedMembers(state).filter(function (m) { return w.ids.indexOf(m.user_id) !== -1; }).map(function (m) {
+      return { id: m.user_id, name: memberName(m), color: Logic.colorFor(m.user_id) };
+    });
+  }
+  function polar(r, a) {
+    var t = a * Math.PI / 180;
+    return (r * Math.sin(t)).toFixed(2) + ' ' + (-r * Math.cos(t)).toFixed(2);
+  }
+  function wheelSvg(items, rot) {
+    var n = items.length, seg = 360 / n, R = 92, fs = n <= 5 ? 13 : (n <= 8 ? 11.5 : 10);
+    var o = '<svg class="wheel-svg" viewBox="-104 -112 208 216" role="img" aria-label="Glücksrad mit ' + n + ' Namen">' +
+      '<circle r="100" fill="#3a0f1a" stroke="#e0ac4f" stroke-width="3"/><g id="wheel-rot" transform="rotate(' + rot.toFixed(2) + ')">';
+    items.forEach(function (it, i) {
+      var a0 = i * seg, a1 = (i + 1) * seg, am = a0 + seg / 2, left = am > 180;
+      var name = it.name.length > 9 ? it.name.slice(0, 8) + '…' : it.name;
+      o += '<path d="M0 0L' + polar(R, a0) + 'A' + R + ' ' + R + ' 0 ' + (seg > 180 ? 1 : 0) + ' 1 ' + polar(R, a1) + 'Z" fill="' + it.color + '" stroke="rgba(26,6,12,.6)" stroke-width="1.2"/>' +
+        '<text class="wheel-t" font-size="' + fs + '" dominant-baseline="central" text-anchor="' + (left ? 'start' : 'end') + '" transform="' +
+        (left ? 'rotate(' + (am + 90).toFixed(2) + ') translate(' + (-R * 0.88).toFixed(1) + ' 0)' : 'rotate(' + (am - 90).toFixed(2) + ') translate(' + (R * 0.88).toFixed(1) + ' 0)') + '">' + esc(name) + '</text>';
+    });
+    for (var k = 0; k < n; k++) o += '<circle r="2.2" fill="#f1c267" transform="translate(' + polar(96, k * seg).replace(' ', ' ') + ')"/>';
+    return o + '</g><circle r="12" fill="#e0ac4f" stroke="#3a1008" stroke-width="1.5"/><circle r="4" fill="#3a1008"/>' +
+      '<path id="wheel-pt" class="wheel-pt" d="M-9 -109L9 -109L0 -88Z" fill="#f1c267" stroke="#3a1008" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  }
+  function wheelResult(state) {
+    var w = state.wheel;
+    if (!w || !w.winner) return '';
+    var m = (state.members || []).filter(function (x) { return x.user_id === w.winner; })[0];
+    var name = m ? memberName(m) : '?';
+    return '<span class="av" style="--c:' + Logic.colorFor(w.winner) + '">' + esc(Logic.initial(name)) + '</span>' +
+      '<div class="who"><b>' + esc(name) + '</b><span>zahlt die nächste Runde.</span></div><div class="mz-slot" data-mz="wave"></div>';
+  }
+  function wheelSheet(state) {
+    var w = state.wheel || { ids: [], rot: 0 }, items = wheelItems(state);
+    var chips = sortedMembers(state).map(function (m) {
+      var on = w.ids.indexOf(m.user_id) !== -1;
+      return '<button type="button" class="wchip" data-action="wheel-toggle" data-id="' + esc(m.user_id) + '" aria-pressed="' + on + '">' +
+        '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>' + esc(memberName(m)) + '</button>';
+    }).join('');
+    var body = '<p class="tiny muted">Wer ist dabei? Namen antippen schaltet sie ein oder aus.</p><div class="wchips">' + chips + '</div>';
+    if (items.length < 2) return gsheet('Glücksrad', body + '<p class="empty">Mindestens zwei Namen einschalten.</p>');
+    return gsheet('Glücksrad', body + '<div class="wheel">' + wheelSvg(items, w.rot || 0) + '</div>' +
+      '<div class="wheel-res" aria-live="polite">' + wheelResult(state) + '</div>' +
+      '<button type="button" class="btn primary wide" id="wheel-go" data-action="wheel-spin">' + (w.winner ? 'Nochmal drehen' : 'Drehen') + '</button>');
+  }
+
+  /* Mein Weg */
+  function waySheet(state) {
+    var wy = state.way || {};
+    if (wy.error) return gsheet('Mein Weg', '<p class="empty">' + esc(wy.error) + '</p>');
+    if (!wy.stats) return gsheet('Mein Weg', '<p class="tiny muted" role="status">Lädt …</p>');
+    var s = wy.stats, C = 2 * Math.PI * 76, mk = s.mark, cm = s.month, pm = s.prevMonth, mx = Math.max(cm.evenings, pm.evenings, 1);
+    var hero = '<div class="way-hero"><div class="way-ring"><svg viewBox="0 0 176 176" aria-hidden="true">' +
+      '<circle class="trk" cx="88" cy="88" r="76" fill="none" stroke-width="10"/>' +
+      '<circle class="prg" cx="88" cy="88" r="76" fill="none" stroke-width="10" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - Math.max(0.02, Math.min(1, mk.share)))).toFixed(1) + '"/></svg>' +
+      '<div class="way-n"><b>' + s.evenings + '</b><small>' + (s.evenings === 1 ? 'Abend' : 'Abende') + '</small></div></div>' +
+      '<p>' + (mk.next ? 'Nächste Marke: ' + abende(mk.next) : 'Höchste Marke erreicht') + '</p></div>';
+    var list = '<div class="way-list">' +
+      '<div class="way-row"><span>Orte</span><b>' + (s.places || '–') + '</b></div>' +
+      '<div class="way-row"><span>Dabei seit</span><b>' + esc(longDay(s.first)) + '</b></div>' +
+      '<div class="way-row"><span>Tage ohne Getränk<small>in diesem Monat bis gestern</small></span><b>' + s.noDrinkDays + '</b></div></div>';
+    var cmp = '<section class="way-card"><h3>Dieser Monat</h3>' +
+      '<div class="way-cmp"><span>Dieser Monat</span><i style="--w:' + Math.round(cm.evenings / mx * 100) + '%"></i><b>' + cm.evenings + '</b></div>' +
+      '<div class="way-cmp old"><span>Letzter Monat</span><i style="--w:' + Math.round(pm.evenings / mx * 100) + '%"></i><b>' + pm.evenings + '</b></div>' +
+      '<p class="tiny muted">Abende. Getränke: ' + cm.drinks + ', im Vormonat ' + pm.drinks + '.</p></section>';
+    var goal = wy.goal, gs = Logic.goalStatus(goal, cm.evenings), gcard;
+    if (!goal) {
+      gcard = '<section class="way-card"><h3>Mein Ziel</h3><p class="tiny muted">Lege fest, wie viele Abende du im Monat haben willst. Das siehst nur du, auf diesem Gerät.</p>' +
+        '<button type="button" class="btn primary wide" data-action="goal-start">Ziel festlegen</button></section>';
+    } else {
+      gcard = '<section class="way-card"><h3>Mein Ziel</h3>' +
+        '<div class="wseg" role="group" aria-label="Art des Ziels"><button type="button" data-action="goal-kind" data-kind="max" aria-pressed="' + (goal.kind === 'max') + '">Höchstens</button>' +
+        '<button type="button" data-action="goal-kind" data-kind="min" aria-pressed="' + (goal.kind === 'min') + '">Mindestens</button></div>' +
+        '<div class="wstep"><button type="button" data-action="goal-step" data-d="-1" aria-label="Weniger">' + icon('minus') + '</button>' +
+        '<span><b>' + goal.n + '</b><small>Abende im Monat</small></span>' +
+        '<button type="button" data-action="goal-step" data-d="1" aria-label="Mehr">' + icon('plus') + '</button></div>' +
+        '<div class="way-bar"><i style="--w:' + Math.round(gs.share * 100) + '%"></i></div>' +
+        '<p class="tiny" style="margin:0">' + cm.evenings + ' von ' + goal.n + ' Abenden. ' + esc(gs.text) + '</p>' +
+        '<button type="button" class="linkbtn" data-action="goal-clear">Ziel entfernen</button></section>';
+    }
+    return gsheet('Mein Weg', hero + list + cmp + gcard + '<p class="tiny muted">Gezählt wird nur, was du in Rounds einträgst.</p>');
   }
 
   function gsheet(title, body) {
@@ -1085,10 +1179,16 @@
           '<button class="btn danger wide" data-action="delete-account">Konto löschen</button></div></section>');
     }
 
+    if (kind === 'wheel') return wheelSheet(state);
+    if (kind === 'way') return waySheet(state);
+
     if (kind === 'notes') {
       var all = typeof window !== 'undefined' && window.RoundsNotes ? window.RoundsNotes.LIST : [];
       var list = state.notes || all;
-      return gsheet(state.notes ? 'Neu in Rounds' : 'Neuigkeiten', list.map(function (n) {
+      var hero = '<div class="pn-hero"><div class="mz-slot" data-mz="' + (state.notes ? 'wave' : 'idle') + '"></div><div><b>' +
+        (state.notes ? (state.mzGreet ? 'Moin, ich bin Muutze.' : 'Das ist neu.') : 'Neuigkeiten') + '</b><span>' +
+        (state.notes ? (state.mzGreet ? 'Ich sage dir, was sich in Rounds ändert.' : 'Seit deinem letzten Besuch.') : 'Alles seit dem 24. Dezember.') + '</span></div></div>';
+      return gsheet(state.notes ? 'Neu in Rounds' : 'Neuigkeiten', hero + list.map(function (n) {
         return '<section class="gsec pn"><small>' + esc(n.date) + '</small><h3>' + esc(n.title) + '</h3><ul>' +
           n.items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></section>';
       }).join('') + (state.notes ? '<button type="button" class="btn primary wide" data-action="close-sheet">Weiter</button>' +
@@ -1555,6 +1655,8 @@
     icon: icon,
     ill: ill,
     rankSvg: rankSvg,
+    wheelItems: wheelItems,
+    wheelResult: wheelResult,
     emptyBlock: emptyBlock,
     authView: authView,
     noGroupView: noGroupView,

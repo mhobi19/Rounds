@@ -2,6 +2,10 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 77, date: '30. Dezember', title: 'Muutze, Glücksrad und Mein Weg', items: [
+      'Muutze begleitet dich durch die Einführung und die Neuigkeiten und schaut auf der Entwicklerseite ab und zu vorbei.',
+      'Glücksrad unter Gruppe: Namen auswählen, drehen, fertig. Wer zahlt die nächste Runde?',
+      'Mein Weg unter Gruppe: deine Abende, Orte, der Vergleich mit dem Vormonat und ein Ziel, das nur du siehst.'] },
     { v: 75, date: '29. Dezember', title: 'Ränge mit Auftritt', items: [
       'Wer einen Rang trägt, bekommt beim Öffnen seines Fotos eine eigene Animation. Je höher der Rang, desto größer.',
       'Im Rang-Shop ein Abzeichen antippen, um die Animation vorher anzusehen.',

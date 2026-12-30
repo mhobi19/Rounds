@@ -1593,15 +1593,127 @@
       var busy = ['consent', 'sheet', 'wrapped', 'camera', 'lightbox'].some(function (id) { var n = $(id); return n && !n.hidden; });
       if (busy) return;
       state.notes = N.unseen(seen);
+      state.mzGreet = !localStorage.getItem('rounds_mz_met');
+      localStorage.setItem('rounds_mz_met', '1');
       openGroupSheet('notes');
       localStorage.setItem(NOTES_KEY, String(N.latest()));
     } catch (e) { logError('Neuigkeiten', e); }
+  }
+
+  /* Maskottchen in allen Platzhaltern eines Fensters anzeigen. */
+  function paintMascots(scope) {
+    if (!window.RoundsMuutze || !scope) return;
+    Array.prototype.forEach.call(scope.querySelectorAll('.mz-slot'), function (slot) {
+      if (slot.firstChild) return;
+      window.RoundsMuutze.mount(slot, { mode: slot.getAttribute('data-mz') || 'idle', loop: true });
+    });
+  }
+
+  /* ---------- Glücksrad ---------- */
+  function rand01() {
+    try { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] / 4294967296; }
+    catch (e) { return Math.random(); }
+  }
+  function wheelInit() {
+    state.wheel = { ids: (state.members || []).map(function (m) { return m.user_id; }), rot: 0, spinning: false, winner: null };
+  }
+  function wheelTick() {
+    if (!soundOn() || !fxCtx) return;
+    try {
+      var c = fxCtx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(1500, t);
+      o.frequency.exponentialRampToValueAtTime(700, t + 0.03);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + 0.06);
+    } catch (e) { logError('Rad-Ton', e); }
+  }
+  function wheelSpin() {
+    var w = state.wheel, items = Views.wheelItems(state), n = items.length;
+    if (!w || w.spinning || n < 2) return;
+    fxPrime();
+    var spinner = $('wheel-rot'), pt = $('wheel-pt'), go = $('wheel-go'), res = document.querySelector('#sheet .wheel-res');
+    if (!spinner) return;
+    var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var pick = Math.min(n - 1, Math.floor(rand01() * n)), seg = 360 / n, from = w.rot || 0;
+    var target = Logic.wheelTarget(n, pick, from, calm ? 1 : 5 + Math.floor(rand01() * 3), rand01() - 0.5);
+    var dur = calm ? 500 : 5200 + Math.floor(rand01() * 800), t0 = performance.now(), last = Math.floor(from / seg);
+    w.spinning = true; w.winner = null;
+    if (res) res.innerHTML = '';
+    if (go) go.disabled = true;
+    function step(now) {
+      if (!spinner.isConnected) { w.spinning = false; return; }
+      var u = Math.min(1, (now - t0) / dur), rot = from + (target - from) * (1 - Math.pow(1 - u, 4));
+      spinner.setAttribute('transform', 'rotate(' + rot.toFixed(2) + ')');
+      var idx = Math.floor(rot / seg);
+      if (idx !== last) {
+        last = idx;
+        wheelTick();
+        if (pt) { pt.classList.remove('tick'); void pt.getBoundingClientRect(); pt.classList.add('tick'); }
+        if (navigator.vibrate) { try { navigator.vibrate(6); } catch (e) { /* kein Vibrieren auf diesem Gerät */ } }
+      }
+      if (u < 1) { requestAnimationFrame(step); return; }
+      w.rot = target % 360;
+      w.spinning = false;
+      var win = items[Logic.wheelSlice(n, target)] || items[pick];
+      w.winner = win.id;
+      if (res) { res.innerHTML = Views.wheelResult(state); paintMascots(res); }
+      if (go) { go.disabled = false; go.textContent = 'Nochmal drehen'; }
+      fxClink();
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* ---------- Mein Weg ---------- */
+  var GOAL_KEY = 'rounds_goal_';
+  function readGoal() {
+    try {
+      var g = JSON.parse(localStorage.getItem(GOAL_KEY + state.uid) || 'null');
+      return g && g.n > 0 && (g.kind === 'max' || g.kind === 'min') ? { kind: g.kind, n: Math.min(31, Math.floor(g.n)) } : null;
+    } catch (e) { logError('Ziel lesen', e); return null; }
+  }
+  function saveGoal(g) {
+    try {
+      if (g) localStorage.setItem(GOAL_KEY + state.uid, JSON.stringify(g));
+      else localStorage.removeItem(GOAL_KEY + state.uid);
+    } catch (e) { logError('Ziel speichern', e); }
+  }
+  async function loadWay() {
+    var wy = state.way;
+    if (!wy) return;
+    try {
+      if (!sb || !navigator.onLine) throw new Error('Kein Netz');
+      var rows = [];
+      for (var off = 0; off < 3000; off += 1000) {
+        var r = await sb.from('drinks').select('party_day,points,lat,lng').eq('user_id', state.uid).order('party_day', { ascending: false }).range(off, off + 999);
+        if (r.error) throw r.error;
+        rows = rows.concat(r.data || []);
+        if ((r.data || []).length < 1000) break;
+      }
+      if (state.way !== wy) return;
+      wy.stats = Logic.wayStats(rows, Logic.partyDay(new Date()));
+    } catch (e) {
+      logError('Mein Weg laden', e);
+      if (state.way !== wy) return;
+      wy.error = !navigator.onLine ? 'Ohne Netz lässt sich Mein Weg nicht laden.' : humanError(e);
+    }
+    if (state.gsheet === 'way') refreshGroupSheet();
+  }
+  function goalChanged(sel) {
+    refreshGroupSheet();
+    var again = document.querySelector('#sheet ' + sel);
+    if (again) again.focus({ preventScroll: true });
   }
 
   function openGroupSheet(kind) {
     if (!state.group) return;
     state.person = null;
     if (kind === 'shop') { state.credit = null; state.creditErr = null; loadCredit(); }
+    if (kind === 'wheel') wheelInit();
+    if (kind === 'way') { state.way = { stats: null, error: null, goal: readGoal() }; loadWay(); }
     var html = Views.groupSheetView(kind, state);
     if (!html) return;
     state.gsheet = kind;
@@ -1610,6 +1722,7 @@
     showSheet(s);
     document.body.style.overflow = 'hidden';
     paintBgThumbs(s);
+    paintMascots(s);
     if (kind === 'profile') loadPush().catch(function (e) { logError('Push laden', e); });
   }
 
@@ -1679,6 +1792,7 @@
   function refreshGroupSheet() {
     var s = $('sheet');
     if (!state.gsheet || s.hidden || !state.group) return;
+    if (state.wheel && state.wheel.spinning) return;
     var ae = document.activeElement;
     if (ae && s.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
     var html = Views.groupSheetView(state.gsheet, state);
@@ -1687,6 +1801,7 @@
     var top = body ? body.scrollTop : 0;
     s.innerHTML = html;
     paintBgThumbs(s);
+    paintMascots(s);
     var nb = s.querySelector('.sheet-body');
     if (nb) nb.scrollTop = top;
   }
@@ -4458,8 +4573,45 @@
     },
     'gsheet': function (t) {
       var kind = t.getAttribute('data-kind');
-      if (kind === 'notes') state.notes = null;
+      if (kind === 'notes') { state.notes = null; state.mzGreet = false; }
       openGroupSheet(kind);
+    },
+    'wheel-toggle': function (t) {
+      var w = state.wheel;
+      if (!w || w.spinning) return;
+      var id = t.getAttribute('data-id'), i = w.ids.indexOf(id);
+      if (i === -1) w.ids.push(id); else w.ids.splice(i, 1);
+      w.winner = null;
+      goalChanged('[data-action="wheel-toggle"][data-id="' + id + '"]');
+    },
+    'wheel-spin': wheelSpin,
+    'goal-start': function () {
+      var wy = state.way;
+      if (!wy || !wy.stats) return;
+      wy.goal = { kind: 'max', n: Math.min(31, Math.max(4, wy.stats.month.evenings)) };
+      saveGoal(wy.goal);
+      goalChanged('[data-action="goal-step"][data-d="1"]');
+    },
+    'goal-kind': function (t) {
+      var g = state.way && state.way.goal;
+      if (!g) return;
+      g.kind = t.getAttribute('data-kind') === 'min' ? 'min' : 'max';
+      saveGoal(g);
+      goalChanged('[data-action="goal-kind"][data-kind="' + g.kind + '"]');
+    },
+    'goal-step': function (t) {
+      var g = state.way && state.way.goal;
+      if (!g) return;
+      var d = Number(t.getAttribute('data-d')) || 0;
+      g.n = Math.max(1, Math.min(31, g.n + d));
+      saveGoal(g);
+      goalChanged('[data-action="goal-step"][data-d="' + d + '"]');
+    },
+    'goal-clear': function () {
+      if (!state.way) return;
+      state.way.goal = null;
+      saveGoal(null);
+      refreshGroupSheet();
     },
     'person': function (t) { return openPerson(t.getAttribute('data-user')); },
     'person-period': function (t) {
