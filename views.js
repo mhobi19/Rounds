@@ -874,6 +874,14 @@
       'Bei den Mitteilungen Rounds oder deinen Browser erlauben.'],
       note: '' }
   };
+  function reminderRows(push) {
+    var on = !!(push && push.remind);
+    var hour = (push && push.hour) || 20, options = '';
+    for (var h = 10; h <= 23; h++) options += '<option value="' + h + '"' + (h === hour ? ' selected' : '') + '>' + h + ':00 Uhr</option>';
+    return sw('Tägliche Erinnerung', 'data-push="remind"', on) +
+      '<label class="setting" id="remind-row"' + (on ? '' : ' hidden') + '><span>Uhrzeit</span><select data-push-hour aria-label="Uhrzeit der Erinnerung">' + options + '</select></label>';
+  }
+
   function pushHelp(state) {
     var h = PUSH_HELP[state.platform] || PUSH_HELP.ios;
     return '<details class="push-help" id="push-help"' + (state.pushHelp ? ' open' : '') + '><summary><span>' + h.title + '</span>' + icon('chevron', 'go') + '</summary>' +
@@ -1170,8 +1178,9 @@
         '<section class="gsec set"><h3>Mitteilungen</h3><div class="igroup">' +
           sw('Neue Chat-Nachrichten', 'data-push="chat"', !!(state.push && state.push.chat)) +
           sw('Neue Getränke', 'data-push="drinks"', !!(state.push && state.push.drinks)) +
+          reminderRows(state.push) +
           pushHelp(state) +
-          '</div><p class="tiny muted">Gilt für dieses Gerät. Am iPhone nur in der App vom Home-Bildschirm.</p></section>' +
+          '</div><p class="tiny muted">Gilt für dieses Gerät. Am iPhone nur in der App vom Home-Bildschirm. Erinnert wird höchstens einmal am Tag und nur, wenn noch nichts eingetragen ist.</p></section>' +
         bgPicker(prefs) +
         '<p class="msg" id="group-msg" role="alert"></p>' +
         '<section class="gsec set"><h3>Konto</h3><div class="igroup">' +

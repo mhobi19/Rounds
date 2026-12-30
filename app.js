@@ -2770,12 +2770,12 @@
   }
 
   async function loadPush() {
-    var next = { chat: false, drinks: false };
+    var next = { chat: false, drinks: false, remind: false, hour: 20 };
     var s = await pushSubscription();
     if (s && Notification.permission === 'granted') {
       var r = await sb.rpc('get_push', { p_endpoint: s.endpoint });
       if (r.error) throw r.error;
-      if (r.data) next = r.data;
+      if (r.data) next = Object.assign(next, r.data);
     }
     state.push = next;
     refreshGroupSheet();
@@ -2784,7 +2784,7 @@
 
   async function setPush(kind, on) {
     if (!pushSupported()) { toast('Push geht hier nicht. Am iPhone: Rounds vom Home-Bildschirm öffnen.', 'bad', 6000); return; }
-    var next = { chat: !!(state.push && state.push.chat), drinks: !!(state.push && state.push.drinks) };
+    var next = { chat: !!(state.push && state.push.chat), drinks: !!(state.push && state.push.drinks), remind: !!(state.push && state.push.remind), hour: (state.push && state.push.hour) || 20 };
     next[kind] = on;
     if (on && (await Notification.requestPermission()) !== 'granted') {
       toast('Mitteilungen sind blockiert. In den Geräte-Einstellungen für Rounds erlauben.', 'bad', 6000);
@@ -2793,7 +2793,7 @@
     }
     var reg = await navigator.serviceWorker.ready;
     var s = await reg.pushManager.getSubscription();
-    if (!next.chat && !next.drinks) {
+    if (!next.chat && !next.drinks && !next.remind) {
       if (s) {
         var d = await sb.rpc('drop_push', { p_endpoint: s.endpoint });
         if (d.error) throw d.error;
@@ -2809,11 +2809,27 @@
       var j = s.toJSON();
       var r = await sb.rpc('save_push', { p_endpoint: s.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_chat: next.chat, p_drinks: next.drinks });
       if (r.error) throw r.error;
+      if (next.remind || kind === 'remind') await saveReminder(s.endpoint, next.remind, next.hour);
     }
     state.push = next;
+    var hourRow = $('sheet').querySelector('#remind-row');
+    if (hourRow) hourRow.hidden = !next.remind;
     if (!on) toast('Gespeichert.', 'good');
     else if (showPushHelp()) toast('Gespeichert. Unten steht, wie Zahl und Banner angehen.', 'good', 5000);
     else toast('Gespeichert. Zahl und Banner: Gruppe → Mein Profil & Gerät.', 'good', 6000);
+  }
+
+  async function saveReminder(endpoint, on, hour) {
+    var r = await sb.rpc('set_reminder', { p_endpoint: endpoint, p_on: on, p_hour: hour });
+    if (r.error) throw r.error;
+  }
+
+  async function setReminderHour(hour) {
+    var s = await pushSubscription();
+    if (!s) { toast('Gerät nicht angemeldet. Schalter aus und wieder an.', 'bad', 6000); return; }
+    await saveReminder(s.endpoint, true, hour);
+    state.push.hour = hour;
+    toast('Gespeichert.', 'good');
   }
 
   function showPushHelp() {
@@ -5100,6 +5116,13 @@
         setPush(kind, sw.checked)
           .catch(function (err) { logError('Push ändern', err); toast(humanError(err), 'bad', 6000); })
           .then(function () { sw.checked = !!(state.push && state.push[kind]); });
+        return;
+      }
+      if (e.target.hasAttribute && e.target.hasAttribute('data-push-hour')) {
+        var hs = e.target;
+        setReminderHour(Number(hs.value))
+          .catch(function (err) { logError('Erinnerung ändern', err); toast(humanError(err), 'bad', 6000); })
+          .then(function () { if (state.push) hs.value = String(state.push.hour); });
         return;
       }
       if (e.target.id === 'health-switch') { setHealth(e.target.checked ? 'on' : 'off'); return; }

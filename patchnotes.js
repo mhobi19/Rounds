@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 78, date: '30. Dezember', title: 'Tägliche Erinnerung', items: [
+      'Auf Wunsch erinnert dich Rounds einmal am Tag, falls noch nichts eingetragen ist.',
+      'Einschalten und Uhrzeit wählen unter Gruppe, Mein Profil & Gerät. Anfangs ist sie aus.'] },
     { v: 77, date: '30. Dezember', title: 'Muutze, Glücksrad und Mein Weg', items: [
       'Muutze begleitet dich durch die Einführung und die Neuigkeiten und schaut auf der Entwicklerseite ab und zu vorbei.',
       'Glücksrad unter Gruppe: Namen auswählen, drehen, fertig. Wer zahlt die nächste Runde?',
