@@ -857,7 +857,7 @@
       '„Mitteilungen erlauben“ einschalten.',
       '„Sperrbildschirm“, „Mitteilungszentrale“ und „Banner“ anhaken.',
       '„Kennzeichen“ einschalten. Das ist die Zahl am App-Icon.'],
-      note: 'Rounds steht dort erst, wenn die App auf dem Home-Bildschirm liegt und du Mitteilungen einmal erlaubt hast. Die Zahl zählt ungelesene Chat-Nachrichten. Kommt nichts an, prüf den Fokus („Nicht stören“).' },
+      note: 'Rounds steht dort erst, wenn die App auf dem Home-Bildschirm liegt und du Mitteilungen einmal erlaubt hast. Die Zahl zählt ungelesene Chat-Nachrichten und neue Getränke. Kommt nichts an, prüf den Fokus („Nicht stören“).' },
     mac: { title: 'Zahl am Icon und Banner einschalten', steps: [
       '„Systemeinstellungen“ öffnen, dann „Mitteilungen“.',
       '„Rounds“ wählen, sonst deinen Browser.',

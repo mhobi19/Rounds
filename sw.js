@@ -1,5 +1,5 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v78';
+var VERSION = 'runde-v79';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
@@ -54,7 +54,7 @@ self.addEventListener('fetch', function (e) {
     });
   }));
 });
-// Zahl am App-Symbol: Chat-Meldungen je Gruppe zählen, bis der Chat geöffnet wird.
+// Zahl am App-Symbol: je Gruppe. Chat zählt bis der Chat geöffnet wird, Getränke (Schlüssel 'd:') bis die App geöffnet wird.
 var BADGE_CACHE = 'runde-badge@' + SCOPE;
 var BADGE_KEY = self.registration.scope + '__badge';
 var badgeQueue = Promise.resolve();
@@ -77,8 +77,9 @@ self.addEventListener('message', function (e) {
   var d = e.data || {};
   if (d.type !== 'badge') return;
   e.waitUntil(badgeUpdate(function (counts) {
-    Object.keys(counts).forEach(function (gid) {
-      if (d.reset || gid === d.gid || (d.groups && d.groups.indexOf(gid) === -1)) delete counts[gid];
+    Object.keys(counts).forEach(function (key) {
+      var drink = key.indexOf('d:') === 0, gid = drink ? key.slice(2) : key;
+      if (d.reset || (d.opened && drink) || gid === d.gid || (d.groups && d.groups.indexOf(gid) === -1)) delete counts[key];
     });
   }));
 });
@@ -88,6 +89,10 @@ self.addEventListener('push', function (e) {
   var jobs = [self.registration.showNotification(d.title || 'Rounds', { body: d.body || 'Neues in deiner Gruppe', tag: d.tag, icon: 'icon-192.png', badge: 'icon-192.png' })];
   var tag = String(d.tag || '');
   if (tag.indexOf('chat-') === 0) jobs.push(badgeUpdate(function (counts) { var gid = tag.slice(5); counts[gid] = (counts[gid] || 0) + 1; }));
+  if (tag.indexOf('drink-') === 0) jobs.push(self.clients.matchAll({ type: 'window' }).then(function (list) {
+    if (list.some(function (c) { return c.visibilityState === 'visible'; })) return;
+    return badgeUpdate(function (counts) { var key = 'd:' + tag.slice(6); counts[key] = (counts[key] || 0) + 1; });
+  }));
   e.waitUntil(Promise.all(jobs));
 });
 self.addEventListener('notificationclick', function (e) {

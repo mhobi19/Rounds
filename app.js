@@ -5161,8 +5161,9 @@
 
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.session && state.group && !state.log) refreshGroupData(true);
-      if (!document.hidden) trackOpen();
+      if (!document.hidden) { trackOpen(); sendBadge({ opened: true }); }
     });
+    if (!document.hidden) sendBadge({ opened: true });
 
     window.addEventListener('unhandledrejection', function (e) {
       logError('Unbehandelter Fehler', e.reason);

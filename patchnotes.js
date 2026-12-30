@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 79, date: '30. Dezember', title: 'Zahl auch bei Getränken', items: [
+      'Ist die Mitteilung für neue Getränke an, zählt die Zahl am App-Symbol sie mit.',
+      'Sie verschwindet, sobald du Rounds öffnest.'] },
     { v: 78, date: '30. Dezember', title: 'Tägliche Erinnerung', items: [
       'Auf Wunsch erinnert dich Rounds einmal am Tag, falls noch nichts eingetragen ist.',
       'Einschalten und Uhrzeit wählen unter Gruppe, Mein Profil & Gerät. Anfangs ist sie aus.'] },
