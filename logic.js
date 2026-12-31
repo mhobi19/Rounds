@@ -940,6 +940,28 @@
     };
   }
 
+  /* Abende, an denen mindestens zwei Mitglieder etwas eingetragen haben (ohne angezweifelte). */
+  function sharedNights(drinks, memberCount) {
+    var first = {}, shared = {};
+    (drinks || []).forEach(function (d) {
+      if (isDisputed((d.drink_flags || []).length, memberCount || 1)) return;
+      if (!first[d.party_day]) first[d.party_day] = d.user_id;
+      else if (first[d.party_day] !== d.user_id) shared[d.party_day] = true;
+    });
+    return Object.keys(shared).length;
+  }
+
+  /* Alle Zeilen seitenweise laden (Supabase liefert höchstens 1000). Ein Fehler bricht ab, damit nie Teilzahlen entstehen. */
+  async function loadAllRows(fetchPage) {
+    var all = [];
+    for (var from = 0; ; from += 1000) {
+      var r = await fetchPage(from, from + 999);
+      if (r.error) throw r.error;
+      all = all.concat(r.data || []);
+      if ((r.data || []).length < 1000) return all;
+    }
+  }
+
   var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Dieser Rang|Diesen Rang|Erst der Rang|Zu wenig Credits|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
@@ -1117,6 +1139,8 @@
     monthWindow: monthWindow,
     wrappedWindow: wrappedWindow,
     computeWrapped: computeWrapped,
+    sharedNights: sharedNights,
+    loadAllRows: loadAllRows,
     computeBadges: computeBadges,
     heimwegLevel: heimwegLevel,
     limitUrgency: limitUrgency,

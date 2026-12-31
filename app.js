@@ -4156,14 +4156,31 @@
     });
   }
 
-  async function openWrapped(preview) {
+  async function loadCrewWrapped(wr, gid, win) {
+    /* Mitglieder frisch laden: state.members kann leer sein oder noch zur vorigen Gruppe gehören. */
+    var res = await Promise.all([
+      Logic.loadAllRows(function (from, to) {
+        return sb.from('drinks').select('user_id,category,name,points,party_day,created_at,streak_x,drink_flags(user_id)')
+          .eq('group_id', gid).gte('party_day', win.from).lt('party_day', win.to)
+          .order('created_at', { ascending: true }).order('id').range(from, to);
+      }),
+      sb.from('group_members').select('user_id').eq('group_id', gid)
+    ]);
+    if (res[1].error) throw res[1].error;
+    var rows = res[0], members = (res[1].data || []).length;
+    if (!members) throw new Error('Mitgliederzahl fehlt');
+    wr.sharedNights = Logic.sharedNights(rows, members);
+    wr.data = Logic.computeWrapped(rows, members);
+  }
+
+  async function openWrapped(preview, crew) {
     if (!state.group) return;
-    if (state.offline || !sb || navigator.onLine === false) { toast('Der Rückblick braucht Netz.'); return; }
+    if (state.offline || !sb || navigator.onLine === false) { toast(crew ? 'Für euren Rückblick braucht ihr Netz.' : 'Der Rückblick braucht Netz.'); return; }
     var now = new Date();
     var win = preview ? Logic.monthWindow(now) : Logic.wrappedWindow(now);
     if (!win) { toast('Den Rückblick gibt es am letzten Tag des Monats.'); return; }
     var gid = state.group.id;
-    var wr = { loading: true, i: 0, label: win.label, year: win.year, preview: !!preview, group: state.group.name, data: null, rank: null, error: null, url: null, blob: null, file: null, canShare: false };
+    var wr = { crew: !!crew, loading: true, i: 0, label: win.label, year: win.year, preview: !!preview, group: state.group.name, data: null, rank: null, error: null, url: null, blob: null, file: null, canShare: false };
     if (state.wr) closeWrapped();
     state.wr = wr;
     wrLoop.elapsed = 0; wrLoop.held = false;
@@ -4172,6 +4189,19 @@
     document.body.style.overflow = 'hidden';
     renderWrapped();
     wrStart();
+    if (crew) {
+      try {
+        await loadCrewWrapped(wr, gid, win);
+      } catch (ce) {
+        logError('Gruppen-Rückblick laden', ce);
+        wr.error = /^Keine Verbindung/.test(humanError(ce)) ? 'Keine Verbindung. Bitte prüft euer Internet.' : 'Bitte versucht es später noch einmal.';
+      }
+      if (state.wr !== wr) return;
+      wr.loading = false;
+      wrLoop.elapsed = 0;
+      renderWrapped();
+      return;
+    }
     try {
       var rs = await Promise.all([
         sb.from('drinks').select('category,name,points,party_day,created_at,streak_x,drink_flags(user_id)')
@@ -4423,6 +4453,8 @@
     },
     'open-wrapped': function () { return openWrapped(false); },
     'open-wrapped-preview': function () { return openWrapped(true); },
+    'open-crew-wrapped': function () { return openWrapped(false, true); },
+    'open-crew-wrapped-preview': function () { return openWrapped(true, true); },
     'wr-close': function () { closeWrapped(); },
     'wr-share': function () { return shareWrapped(); },
     'open-abend': function () { return openAbend(); },

@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 82, date: '31. Dezember', title: 'Rückblick für die Gruppe', items: [
+      'Euer Monat zum Durchtippen: gemeinsame Abende, Lieblingsgetränk und stärkster Abend.',
+      'Zu finden über der Rangliste, vom letzten Tag des Monats bis zum 7. des nächsten.'] },
     { v: 81, date: '31. Dezember', title: 'Hinweise ergänzt', items: [
       'Impressum und Datenschutz erklären jetzt Promille-Schätzung, Booster und Boxen. Zu finden unter Gruppe, Erklärungen.'] },
     { v: 80, date: '31. Dezember', title: 'Shop, Booster und blaue Muutze', items: [

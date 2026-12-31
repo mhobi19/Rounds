@@ -258,6 +258,15 @@
       '<button type="button" class="btn primary" data-action="open-wrapped">Ansehen</button></div>';
   }
 
+  /* Bleibt auch ohne Netz stehen, damit der Tipp darauf den Grund nennt. */
+  function crewWrappedBanner(state) {
+    var w = Logic.wrappedWindow(state.now || new Date());
+    if (!w || !state.group) return '';
+    return '<div class="card wr-banner"><div class="wr-banner-t"><b>Euer ' + esc(w.label) + ' ist da</b>' +
+      '<span>Der Rückblick für die ganze Gruppe. Noch bis ' + esc(w.untilLabel) + '.</span></div>' +
+      '<button type="button" class="btn primary" data-action="open-crew-wrapped" aria-label="Gruppen-Rückblick ansehen">Ansehen</button></div>';
+  }
+
   function dbar(points, max, gold) {
     var v = max > 0 ? Math.max(0, Math.min(1, points / max)) : 0;
     return '<canvas class="dbar" data-noswipe data-v="' + v.toFixed(3) + '"' + (gold ? ' data-hl="gold"' : '') + ' aria-hidden="true"></canvas>';
@@ -399,7 +408,7 @@
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
     var html = '<div class="stack rank">' + groupBanner(state) + '<div class="igroup navrows">' + chatCard(state) + shopCard(state) + '</div>' +
-      usageCard(state) + wrappedBanner(state) + tonightCard(state) + (extras() ? extras().moodCard(state) : '') +
+      usageCard(state) + wrappedBanner(state) + crewWrappedBanner(state) + tonightCard(state) + (extras() ? extras().moodCard(state) : '') +
       '<div class="sec-head"><h2>Rangliste</h2><button type="button" class="linkbtn" data-action="rankmode" data-mode="stats">Statistik' + icon('chevron', 'go') + '</button></div>' +
       periodSeg(state);
     if (!rows.length) {
@@ -1156,7 +1165,8 @@
           '<button class="btn wide" data-action="export-csv">' + icon('share') + 'Sicherung als Tabelle laden</button>' +
           '<p class="tiny muted">Alle Getränke der Gruppe als CSV-Datei, ohne Fotos.</p>' +
           '<button class="btn wide" data-action="open-wrapped-preview">Rückblick-Vorschau (zum Testen)</button>' +
-          '<p class="tiny muted">Zeigt deinen laufenden Monat. Der echte Rückblick erscheint am letzten Tag des Monats für alle.</p></section>' +
+          '<button class="btn wide" data-action="open-crew-wrapped-preview">Gruppen-Rückblick-Vorschau</button>' +
+          '<p class="tiny muted">Zeigt deinen laufenden Monat und den der Gruppe. Der echte Rückblick erscheint am letzten Tag des Monats für alle.</p></section>' +
         '<section class="gsec"><h3>Gefahr</h3>' +
           '<button class="btn danger wide" data-action="delete-group">Gruppe löschen</button></section>' +
         '<p class="msg" id="group-msg" role="alert"></p>');
@@ -1428,7 +1438,44 @@
   /* ---------- Monatsrückblick (Vollbild-Karten zum Durchtippen) ---------- */
   function wrPage(theme, html) { return { theme: theme, html: html }; }
 
+  /* Rückblick der Gruppe: nur gemeinsame Werte, keine Namen von Mitgliedern. */
+  function crewPages(wr) {
+    var d = wr.data;
+    var tag = wr.preview ? '<span class="wr-tag">Vorschau</span>' : '';
+    var pages = [wrPage('a', tag + '<p class="wr-k">Euer Monat</p><h2 class="wr-huge">' + esc(wr.label) + '</h2><p class="wr-sub">' + esc(wr.year) + ' · ' + esc(wr.group) + '</p><p class="wr-hint">Tippe, um weiterzugehen</p>')];
+    if (wr.loading) {
+      pages.push(wrPage('b', '<p class="wr-k">Einen Moment</p><p class="wr-sub">Euer Rückblick wird erstellt…</p>'));
+      return pages;
+    }
+    var close = '<div class="wr-actions"><button type="button" class="btn primary" data-action="wr-close">Schließen</button></div>';
+    if (wr.error || !d) {
+      pages.push(wrPage('b', '<p class="wr-k">Das hat nicht geklappt</p><p class="wr-sub">' + esc(wr.error || 'Euer Rückblick konnte nicht geladen werden.') + '</p>' + close));
+      return pages;
+    }
+    if (d.count === 0) {
+      pages.push(wrPage('b', '<p class="wr-k">Ruhiger Monat</p><h2 class="wr-big">Nichts getrackt</h2><p class="wr-sub">Im ' + esc(wr.label) + ' habt ihr kein Getränk eingetragen.</p>' + close));
+      return pages;
+    }
+    var n = wr.sharedNights;
+    pages.push(wrPage('b', '<p class="wr-k">Ihr zusammen</p><div class="wr-num" data-count="' + n + '">' + n + '</div>' +
+      '<p class="wr-sub">' + (n === 1 ? 'gemeinsamer Abend' : 'gemeinsame Abende') + '</p>' +
+      '<p class="wr-small">Gezählt, wenn mindestens zwei von euch etwas eingetragen haben</p>'));
+    var fav = d.top[0];
+    if (fav) {
+      /* Längstes Wort bestimmt die Schriftgröße, damit es ganz in die Zeile passt. */
+      var longest = Math.max.apply(null, fav.name.replace(/-/g, '- ').split(/\s+/).map(function (w) { return w.length; }));
+      pages.push(wrPage('d', '<p class="wr-k">Euer Lieblingsgetränk</p><h2 class="wr-big wr-drink" style="--len:' + longest + '">' + esc(fav.name) + '</h2>' +
+        '<p class="wr-sub">' + fav.count + '× eingetragen</p>'));
+    }
+    pages.push(wrPage('e', '<p class="wr-k">Euer stärkster Abend</p><h2 class="wr-big">' + esc(shortDay(d.bestNight.day)) + '</h2>' +
+      '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + fmt(d.bestNight.points) + ' Punkte</p>'));
+    pages.push(wrPage('c', '<p class="wr-k">Das war euer ' + esc(wr.label) + '</p><h2 class="wr-big">' + d.count + (d.count === 1 ? ' Getränk' : ' Getränke') + '</h2>' +
+      '<p class="wr-sub">' + esc(wr.group) + '</p>' + close));
+    return pages;
+  }
+
   function wrappedPages(wr) {
+    if (wr.crew) return crewPages(wr);
     var pages = [];
     var d = wr.data;
     var tag = wr.preview ? '<span class="wr-tag">Vorschau</span>' : '';
@@ -1495,7 +1542,7 @@
     var bars = pages.map(function (p, k) {
       return '<span class="wr-seg' + (k < i ? ' done' : '') + (k === i ? ' now' : '') + '"><i></i></span>';
     }).join('');
-    return '<div class="wr-shell" data-theme="' + pages[i].theme + '" role="dialog" aria-modal="true" aria-label="Dein ' + esc(wr.label) + '">' +
+    return '<div class="wr-shell" data-theme="' + pages[i].theme + '" role="dialog" aria-modal="true" aria-label="' + (wr.crew ? 'Euer ' : 'Dein ') + esc(wr.label) + '">' +
       '<div class="wr-top"><div class="wr-bars">' + bars + '</div>' +
       '<div class="wr-head"><span class="wr-brand">Rounds</span><button type="button" class="wr-x" data-action="wr-close" aria-label="Schließen">' + icon('x') + '</button></div></div>' +
       '<div class="wr-stage" id="wr-stage">' + pages[i].html + '</div></div>';
@@ -1707,6 +1754,7 @@
     wrappedView: wrappedView,
     wrappedPageCount: wrappedPageCount,
     wrappedBanner: wrappedBanner,
+    crewWrappedBanner: crewWrappedBanner,
     counterSheetView: counterSheetView,
     consentView: consentView,
     consentProg: consentProg,
