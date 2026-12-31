@@ -2,6 +2,8 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 81, date: '31. Dezember', title: 'Hinweise ergänzt', items: [
+      'Impressum und Datenschutz erklären jetzt Promille-Schätzung, Booster und Boxen. Zu finden unter Gruppe, Erklärungen.'] },
     { v: 80, date: '31. Dezember', title: 'Shop, Booster und blaue Muutze', items: [
       'Shots zählen neu: 4 cl mit 40 % geben 2 Punkte statt 5.',
       'Muutze wird im Lauf des Abends blauer und schwankt.',
