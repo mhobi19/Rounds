@@ -2,6 +2,13 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 80, date: '31. Dezember', title: 'Shop, Booster und blaue Muutze', items: [
+      'Shots zählen neu: 4 cl mit 40 % geben 2 Punkte statt 5.',
+      'Muutze wird im Lauf des Abends blauer und schwankt.',
+      'Booster: 60 Minuten lang ×1,5 Punkte, einmal pro Abend, für Credits.',
+      'Boxen mit Fotorahmen, Kartenfarben und Bierdeckeln, ohne doppelte Stücke.',
+      'Freiwillige Promille-Schätzung. Deine Angaben bleiben auf dem Handy.',
+      'Nach Tipp auf die Schnellwahl springt die Ansicht zur Auswahl.'] },
     { v: 79, date: '30. Dezember', title: 'Zahl auch bei Getränken', items: [
       'Ist die Mitteilung für neue Getränke an, zählt die Zahl am App-Symbol sie mit.',
       'Sie verschwindet, sobald du Rounds öffnest.'] },

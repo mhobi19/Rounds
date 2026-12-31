@@ -21,9 +21,9 @@
     { key: 'radler', label: 'Radler', refMl: 2500, maxMl: 1500, sizes: [330, 500, 1000], defaultSize: 500 },
     { key: 'wein', label: 'Wein', refMl: 200, maxMl: 500, sizes: [100, 200, 250], defaultSize: 200 },
     { key: 'sekt', label: 'Sekt', refMl: 100, maxMl: 300, sizes: [100, 150], defaultSize: 100 },
-    { key: 'spirituose', label: 'Spirituose', refMl: 64, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'spirituose', label: 'Spirituose', refMl: 160, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
     { key: 'cocktail', label: 'Cocktail', refMl: 300, maxMl: 600, sizes: [200, 300, 400], defaultSize: 300 },
-    { key: 'likoer', label: 'Likör', refMl: 64, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'likoer', label: 'Likör', refMl: 160, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
     { key: 'longdrink', label: 'Longdrink', refMl: 300, maxMl: 600, sizes: [200, 330, 400], defaultSize: 330 },
     { key: 'gluehwein', label: 'Glühwein', refMl: 200, maxMl: 500, sizes: [200, 300, 400], defaultSize: 200 },
     { key: 'cidre', label: 'Cidre & Seltzer', refMl: 330, maxMl: 1000, sizes: [330, 500], defaultSize: 330 },
@@ -231,6 +231,66 @@
     return null;
   }
 
+
+  /* ---------- Muutze-Stimmung, Promille, Booster, Boxen ---------- */
+  var MOODS = [
+    { from: 0, tint: 0, name: 'Nüchtern', line: 'Noch ganz korallrot.' },
+    { from: 1, tint: 0.2, name: 'Angestoßen', line: 'Die ersten Schlucke sind drin.' },
+    { from: 30, tint: 0.45, name: 'Beschwipst', line: 'Er fängt an zu schaukeln.' },
+    { from: 55, tint: 0.7, name: 'Betrunken', line: 'Geradeaus wird schwierig.' },
+    { from: 80, tint: 1, name: 'Sternhagelblau', line: 'Wasser wäre jetzt eine Idee.' }
+  ];
+  /* Nach Gramm Alkohol, nicht nach Punkten: Booster und Streak ändern nichts. */
+  function moodStage(grams) {
+    var g = Number(grams) || 0, level = 0;
+    for (var i = 1; i < MOODS.length; i++) if (g >= MOODS[i].from) level = i;
+    return { level: level, tint: MOODS[level].tint, name: MOODS[level].name, line: MOODS[level].line };
+  }
+
+  /* Gesamtkörperwasser in Litern (Watson). sex: 'm' oder 'w'. */
+  function bodyWater(body, sex) {
+    var age = Number(body.age) || 25;
+    return sex === 'w' ? -2.097 + 0.1069 * body.cm + 0.2466 * body.kg
+      : 2.447 - 0.09516 * age + 0.1074 * body.cm + 0.3362 * body.kg;
+  }
+
+  function validBody(b) {
+    return !!b && b.kg >= 35 && b.kg <= 250 && b.cm >= 130 && b.cm <= 230;
+  }
+
+  /* Spanne in Promille. Untere Grenze: 30 % kommen nicht an, Abbau 0,2 je Stunde.
+     Obere Grenze: 10 % kommen nicht an, Abbau 0,1 je Stunde. Nur die letzten 24 Stunden. */
+  function promille(drinks, body, nowMs) {
+    if (!validBody(body)) return null;
+    var list = (drinks || []).map(function (d) { return { g: Number(d.alcohol_g) || 0, at: Date.parse(d.created_at) }; })
+      .filter(function (d) { return d.g > 0 && d.at <= nowMs + 300000 && d.at > nowMs - 86400000; })
+      .sort(function (a, b) { return a.at - b.at; });
+    if (!list.length) return null;
+    function run(water, share, perHour) {
+      var v = 0, last = list[0].at;
+      list.forEach(function (d) {
+        v = Math.max(0, v - perHour * (d.at - last) / 3600000);
+        v += d.g * share * 0.8 / (1.055 * water);
+        last = d.at;
+      });
+      return Math.max(0, v - perHour * Math.max(0, nowMs - last) / 3600000);
+    }
+    var big = bodyWater(body, body.sex === 'w' ? 'w' : 'm');
+    var small = bodyWater(body, body.sex === 'm' ? 'm' : 'w');
+    return { lo: Math.round(run(big, 0.7, 0.2) * 10) / 10, hi: Math.round(run(small, 0.9, 0.1) * 10) / 10 };
+  }
+
+  function boosted(raw) { return Math.round(raw * 15 + 1e-6) / 10; }
+
+  /* Chance je Stufe in Prozent, nur über das, was noch fehlt (wie open_box in SQL). */
+  function boxOdds(loot) {
+    var weight = { g: 70, s: 25, e: 5 }, open = {}, sum = 0;
+    (loot || []).forEach(function (i) { if (!i.owned) open[i.rarity] = true; });
+    ['g', 's', 'e'].forEach(function (r) { if (open[r]) sum += weight[r]; });
+    var out = {};
+    ['g', 's', 'e'].forEach(function (r) { out[r] = open[r] ? Math.round(weight[r] / sum * 100) : 0; });
+    return out;
+  }
 
   /* ---------- Credits und Ränge (Preise kommen vom Server) ---------- */
   var RANKS = [
@@ -1049,6 +1109,7 @@
     STREAK_MIN_POINTS: STREAK_MIN_POINTS,
     STREAK_WINDOW_S: STREAK_WINDOW_S,
     streakTenths: streakTenths,
+    moodStage: moodStage, promille: promille, validBody: validBody, boosted: boosted, boxOdds: boxOdds,
     streakApply: streakApply,
     lastDrinkMs: lastDrinkMs,
     streakPreview: streakPreview,

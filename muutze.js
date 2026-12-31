@@ -4,6 +4,7 @@
   var FPS = 12;
   var SHEETS = {
     idle: { src: 'muutze-idle.webp', n: 24, cols: 6 },
+    blau: { src: 'muutze-blau-idle.webp', n: 24, cols: 6 },
     wave: { src: 'muutze-wave.webp', n: 16, cols: 4 },
     peek: { src: 'muutze-peek.webp', n: 16, cols: 4 }
   };
@@ -31,6 +32,11 @@
     st.backgroundImage = 'url(' + s.src + ')';
     st.backgroundSize = (s.cols * 100) + '% ' + (rows * 100) + '%';
     st.backgroundPosition = (s.cols > 1 ? col / (s.cols - 1) * 100 : 0) + '% ' + (rows > 1 ? row / (rows - 1) * 100 : 0) + '%';
+    if (inst.tint) {
+      var t = inst.tint.style;
+      t.backgroundSize = st.backgroundSize;
+      t.backgroundPosition = st.backgroundPosition;
+    }
   }
 
   function tick(now) {
@@ -62,6 +68,19 @@
     host.appendChild(el);
     var inst = { el: el, mode: opts.mode || 'idle', loop: opts.loop !== false, frame: -1, t0: 0, ready: false, still: reduced(), done: false, onend: null, dead: false };
     items.push(inst);
+    /* Blaue Fassung deckungsgleich darüber, je betrunkener desto deckender. Nur zum Ruhebild. */
+    if (opts.tint > 0 && inst.mode === 'idle') {
+      var tint = document.createElement('div');
+      tint.className = 'mz-tint';
+      tint.style.opacity = Math.min(1, opts.tint);
+      el.appendChild(tint);
+      load('blau', function (ok) {
+        if (!ok || inst.dead) return;
+        tint.style.backgroundImage = 'url(' + SHEETS.blau.src + ')';
+        inst.tint = tint;
+        if (inst.ready) paint(inst);
+      });
+    }
     function begin(mode, loop, onend) {
       inst.mode = mode; inst.loop = loop; inst.onend = onend || null; inst.done = false; inst.frame = -1; inst.ready = false;
       load(mode, function (ok) {

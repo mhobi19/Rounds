@@ -108,10 +108,14 @@
     return '<svg viewBox="' + (big ? '0 0 100 100' : '8 8 84 84') + '" role="img" aria-label="Rang ' + esc(r.name) + '">' + out + '</svg>';
   }
 
+  function extras() { return typeof window !== 'undefined' && window.RoundsExtras ? window.RoundsExtras : null; }
+  function skin(state, uid, kind) { var x = extras(); return x ? x.skinClass(state, uid, kind) : ''; }
+
   function rankBadge(state, uid) {
     var id = state && state.ranks ? state.ranks[uid] : null;
     var r = id ? Logic.rankInfo(id) : null;
-    return r ? '<span class="rk" title="' + esc(r.name) + '">' + rankSvg(id, false) + '</span>' : '';
+    var x = extras();
+    return (r ? '<span class="rk" title="' + esc(r.name) + '">' + rankSvg(id, false) + '</span>' : '') + (x ? x.boostMark(state, uid) : '');
   }
 
 
@@ -273,7 +277,7 @@
     var sub = !c ? 'Ränge kaufen und tragen' : !next ? 'Alle Ränge gekauft' : bal >= price ? next.name + ' jetzt kaufbar' : 'Noch ' + Logic.money(price - bal) + ' bis ' + next.name;
     return '<button type="button" class="shopc" data-action="gsheet" data-kind="shop">' +
       '<span class="shopc-b' + (mine ? '' : ' none') + '">' + rankSvg(badge.id, true) + '</span>' +
-      '<span class="shopc-t"><small>Rang-Shop</small><b>' + esc(mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
+      '<span class="shopc-t"><small>Shop</small><b>' + esc(mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
       (price ? '<span class="shopc-bar"><i style="width:' + pct + '%"></i></span>' : '') + '</span>' +
       (c ? '<span class="shopc-n"><b>' + Logic.money(bal) + '</b><small>Credits</small></span>' : '') +
       '</button>';
@@ -395,7 +399,7 @@
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
     var html = '<div class="stack rank">' + groupBanner(state) + '<div class="igroup navrows">' + chatCard(state) + shopCard(state) + '</div>' +
-      usageCard(state) + wrappedBanner(state) + tonightCard(state) +
+      usageCard(state) + wrappedBanner(state) + tonightCard(state) + (extras() ? extras().moodCard(state) : '') +
       '<div class="sec-head"><h2>Rangliste</h2><button type="button" class="linkbtn" data-action="rankmode" data-mode="stats">Statistik' + icon('chevron', 'go') + '</button></div>' +
       periodSeg(state);
     if (!rows.length) {
@@ -412,7 +416,7 @@
       var order = [rows[1], rows[0], rows[2]];
       html += '<div class="podium">' + order.map(function (r) {
         var me = r.user_id === state.uid;
-        return '<button type="button" class="pod p' + r.rank + (me ? ' me' : '') + '" data-action="person" data-user="' + esc(r.user_id) + '">' +
+        return '<button type="button" class="pod p' + r.rank + (me ? ' me' : '') + skin(state, r.user_id, 'card') + '" data-action="person" data-user="' + esc(r.user_id) + '">' +
           (r.rank === 1 ? '<span class="pod-crown">' + icon('b-sieger') + '</span>' : '') +
           '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
           '<span class="pod-name">' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</span>' +
@@ -426,7 +430,7 @@
     html += '<ol class="board">' + listRows.map(function (r) {
       var me = r.user_id === state.uid;
       var medal = r.points > 0 && r.rank <= 3 ? ' p' + r.rank : '';
-      return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + '"><button type="button" class="row-btn" data-action="person" data-user="' + esc(r.user_id) + '">' +
+      return '<li class="row' + (me ? ' me' : '') + (r.rank === 1 && r.points > 0 ? ' first' : '') + skin(state, r.user_id, 'card') + '"><button type="button" class="row-btn" data-action="person" data-user="' + esc(r.user_id) + '">' +
         '<span class="pos' + medal + '">' + r.rank + '</span>' +
         '<span class="av" style="--c:' + Logic.colorFor(r.user_id) + '">' + esc(Logic.initial(r.display_name)) + '</span>' +
         '<span class="who"><b>' + esc(r.display_name) + rankBadge(state, r.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + r.drinks + (r.drinks === 1 ? ' Getränk' : ' Getränke') + '</small>' + dbar(r.points, maxPts, r.rank === 1 && r.points > 0) + '</span>' +
@@ -636,14 +640,14 @@
           '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></button>' +
         '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
       '</div>' +
-      '<button class="shot-btn" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
+      '<button class="shot-btn' + skin(state, d.user_id, 'frame') + '" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
         (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
       '</button>' +
       '<div class="post-body">' +
         '<div class="post-row">' +
-          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + (Number(d.streak_x) > 1 ? ' · <span class="sx">Streak ×' + fmt(d.streak_x) + '</span>' : '') + '</span></div>' +
+          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + (Number(d.streak_x) > 1 ? ' · <span class="sx">Streak ×' + fmt(d.streak_x) + '</span>' : '') + (Number(d.boost_p) > 0 ? ' · <span class="sx">Booster +' + fmt(d.boost_p) + '</span>' : '') + '</span></div>' +
           '<div class="acts">' + actions + '</div>' +
         '</div>' +
         (!disputed && flagCount ? '<div class="badge warn">' + flagCount + 'x gemeldet</div>' : '') +
@@ -1066,7 +1070,7 @@
     var bal = Number(c.balance) || 0;
     var nx = Logic.nextRank(c.owned);
     var html = '<section class="cr-head"><div class="cr-bal"><span class="cr-n">' + Logic.money(bal) + '</span><small>Credits</small></div>' +
-      '<p class="tiny muted">Verdient ' + Logic.money(c.earned) + ', ausgegeben ' + Logic.money(c.spent) + '</p></section>';
+      '<p class="tiny muted">Verdient ' + Logic.money(c.earned) + ', ausgegeben ' + Logic.money(c.spent) + '</p></section>' + (extras() ? extras().seller(c) : '');
     if (nx && price[nx.id]) {
       var p = price[nx.id], pct = Math.max(0, Math.min(100, Math.round(bal / p * 100)));
       html += '<section class="cr-next"><div class="cr-next-b">' + rankSvg(nx.id, true) + '</div><div class="cr-next-t">' +
@@ -1079,7 +1083,8 @@
     } else if (!nx) {
       html += '<p class="tiny muted">Du hast alle Ränge.</p>';
     }
-    html += '<p class="tiny muted">So erscheint dein Rang auf deinen Fotos. Abzeichen antippen zum Ansehen.</p>';
+    html += extras() ? extras().shopExtra(c) : '';
+    html += '<h3 class="cr-h">Ränge</h3><p class="tiny muted">So erscheint dein Rang auf deinen Fotos. Abzeichen antippen zum Ansehen.</p>';
     for (var t = 1; t <= 4; t++) {
       html += '<section class="cr-tier"><h3>Stufe ' + Logic.TIER_ROMAN[t - 1] + ' <small>' + esc(Logic.TIER_NAMES[t - 1]) + '</small></h3><div class="cr-grid">';
       Logic.RANKS.filter(function (r) { return r.tier === t; }).forEach(function (r) {
@@ -1101,7 +1106,7 @@
         }).join('') + '</ul>'
       : '<p class="tiny muted">Noch nichts. Nach dem ersten abgeschlossenen Abend erscheinen hier die Credits.</p>') + '</section>' +
       '<p class="msg" id="group-msg" role="alert"></p>';
-    return gsheet('Credits & Ränge', html);
+    return gsheet('Shop', html);
   }
 
   function groupSheetView(kind, state) {
@@ -1115,6 +1120,7 @@
     var streakOn = !!g.streak_on;
 
     if (kind === 'shop') return shopSheet(state);
+    if (kind === 'body') return gsheet('Promille-Schätzung', extras() ? extras().bodySheet(state) : '');
 
     if (kind === 'members') {
       return gsheet('Mitglieder (' + members.length + ')',
@@ -1159,6 +1165,7 @@
     if (kind === 'profile') {
       return gsheet('Mein Profil & Gerät',
         '<div class="rs-launches">' + storyLink('personal', 'Meine Erinnerungen') + '</div>' +
+        '<button type="button" class="btn ghost wide" data-action="gsheet" data-kind="body">Promille-Schätzung</button>' +
         '<section class="gsec set"><h3>Name</h3>' +
           '<div class="igroup"><form id="rename-form" class="inline-form" novalidate>' +
             '<input name="name" type="text" maxlength="24" value="' + esc(state.profile ? state.profile.display_name : '') + '" aria-label="Mein Name">' +
@@ -1208,7 +1215,7 @@
       var canInstall = state.installMode && state.installMode !== 'none';
       return gsheet('Erklärungen',
         '<button type="button" class="btn wide" data-action="tutorial-start">Tutorial abspielen</button>' +
-        '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 8, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
+        '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 2, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
         '<details class="fold"><summary>Streak-Bonus</summary>' + '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' + '</details>' +
         (canInstall ? '<details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details>' : '') +
         '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
@@ -1242,6 +1249,8 @@
     return { name: ls.name, category: cat.key, abv: Number(ls.abv), volumeMl: Number(ls.sizeMl), refMl: cat.refMl };
   }
 
+  function cat_label(v) { var c = Logic.categoryByKey(v.category); return c ? c.label : ''; }
+
   function logPreview(ls, ctx) {
     var v = logDrinkValues(ls);
     var err = Logic.validateDrink(v);
@@ -1251,6 +1260,7 @@
     var sctx = ctx.streak || null;
     var st = Logic.streakPreview({ on: !!(sctx && sctx.on), lastMs: sctx ? sctx.lastMs : null, nowMs: sctx ? sctx.nowMs : 0, rawPoints: raw });
     if (st.mt > 10) raw = Logic.streakApply(raw, st.mt);
+    if (ctx.boost) raw = Logic.boosted(raw);
     var res = Logic.awardPoints({
       pointsRaw: raw, alcoholG: g,
       usedPoints: ctx.usage.points, usedGrams: ctx.usage.grams,
@@ -1270,7 +1280,7 @@
     return '<div class="preview">' +
       '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + (Math.abs((res.capped ? res.points : raw) - 1) < 1e-9 ? 'Punkt' : 'Punkte') +
         (st.mt > 10 ? ' <span class="sx">×' + fmt(st.x) + '</span>' : '') + '</div>' +
-      '<div class="pv-sub muted">' + fmt(g) + ' g Alkohol · Vorschau</div>' + note +
+      '<div class="pv-sub muted">' + esc(ls.name || cat_label(v)) + ' · ' + fmt(g) + ' g Alkohol · Vorschau</div>' + (ctx.boost ? '<div class="boost-note">Booster ×1,5 läuft</div>' : '') + note +
     '</div>';
   }
 

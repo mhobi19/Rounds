@@ -12,7 +12,7 @@
   var reconnecting = false;
   var PHOTO_TTL_MS = 50 * 60 * 1000;
   var TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,song_title,song_artist,song_url,song_art,song_start,song_len,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
+  var DRINK_COLS = 'id,user_id,category,name,abv,volume_ml,alcohol_g,points,points_raw,party_day,photo_path,lat,lng,created_at,streak_x,song_title,song_artist,song_url,song_art,song_start,song_len,boost_p,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)';
 
   var sb = null;
   var state = {
@@ -898,7 +898,7 @@
     state.galError = null;
     try {
       var r = await sb.from('drinks')
-        .select('id,user_id,party_day,photo_path,name,volume_ml,points,created_at,song_title,song_artist,song_url,song_art,song_start,song_len,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)')
+        .select('id,user_id,party_day,photo_path,name,volume_ml,points,created_at,song_title,song_artist,song_url,song_art,song_start,song_len,boost_p,profiles!drinks_user_id_fkey(display_name),drink_flags(user_id)')
         .eq('group_id', gid).order('created_at', { ascending: false }).limit(1000);
       if (r.error) throw r.error;
       if (!state.group || state.group.id !== gid) return;
@@ -1190,7 +1190,9 @@
         sb.rpc('leaderboard', { p_group: gid, p_from: Logic.periodStart(state.period, now) }),
         mapQuery,
         sb.from('drinks').select('points,alcohol_g,party_day,user_id').eq('group_id', gid).eq('user_id', state.uid).eq('party_day', day),
-        sb.rpc('group_ranks', { p_group: gid })
+        sb.rpc('group_ranks', { p_group: gid }),
+        sb.rpc('group_extras', { p_group: gid }),
+        sb.from('drinks').select('alcohol_g,created_at').eq('user_id', state.uid).gte('created_at', new Date(Date.now() - 86400000).toISOString())
       ]);
       for (var i = 0; i < 5; i++) { if (res[i].error) throw res[i].error; }
       if (token !== state.loadToken || !state.group || state.group.id !== gid) return;
@@ -1201,6 +1203,9 @@
       state.today = Logic.usageToday(res[4].data || [], state.uid, day);
       state.ranks = {};
       if (res[5].error) { logError('Ränge laden', res[5].error); } else { (res[5].data || []).forEach(function (x) { state.ranks[x.user_id] = x.rank_id; }); }
+      state.extras = {};
+      if (res[6].error) { logError('Shop-Extras laden', res[6].error); } else { (res[6].data || []).forEach(function (x) { state.extras[x.user_id] = x; }); }
+      if (res[7].error) { logError('Promille: Getränke laden', res[7].error); state.night = []; } else { state.night = res[7].data || []; }
       if (state.usageAsked !== state.uid) { state.usageAsked = state.uid; initUsage().catch(function (e) { logError('Nutzung laden', e); }); }
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       state.now = now;
@@ -1517,6 +1522,7 @@
     slideDir = null;
     skipAnim = false;
     view.innerHTML = html;
+    paintMascots(view);
     slideSegIndicators(view, previousSegments);
     view.scrollTop = soft ? scroll : 0;
     syncHead();
@@ -1541,6 +1547,10 @@
     state.creditErr = null;
     if (state.uid) {
       if (data && data.equipped) state.ranks[state.uid] = data.equipped; else delete state.ranks[state.uid];
+      if (data && data.loot) {
+        state.extras = state.extras || {};
+        state.extras[state.uid] = { user_id: state.uid, frame: data.frame, card: data.card, boost_until: data.boost_until };
+      }
     }
   }
 
@@ -1605,7 +1615,7 @@
     if (!window.RoundsMuutze || !scope) return;
     Array.prototype.forEach.call(scope.querySelectorAll('.mz-slot'), function (slot) {
       if (slot.firstChild) return;
-      window.RoundsMuutze.mount(slot, { mode: slot.getAttribute('data-mz') || 'idle', loop: true });
+      window.RoundsMuutze.mount(slot, { mode: slot.getAttribute('data-mz') || 'idle', loop: true, tint: Number(slot.getAttribute('data-tint')) || 0 });
     });
   }
 
@@ -2417,6 +2427,7 @@
         nowMs: Date.now()
       },
       usage: state.today,
+      boost: !!(window.RoundsExtras && window.RoundsExtras.boostActive(state, state.uid)),
       noCounters: state.health === 'off',
       limits: { points: state.group.daily_limit == null ? null : Number(state.group.daily_limit), grams: state.group.alcohol_limit_g == null ? null : Number(state.group.alcohol_limit_g) }
     };
@@ -2482,6 +2493,17 @@
     s.innerHTML = '';
     document.body.style.overflow = '';
     closeCameraOverlay();
+  }
+
+  /* Nach einem Schnellwahl-Tipp zur Auswahl springen und sie kurz umranden. */
+  function jumpToChoice() {
+    var s = $('sheet'), body = s.querySelector('.sheet-body'), el = $('log-preview');
+    if (!body || !el) return;
+    var top = body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    body.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+    el.classList.remove('picked');
+    void el.offsetWidth;
+    el.classList.add('picked');
   }
 
   function updateLogUI() {
@@ -4487,13 +4509,14 @@
       savePrefs();
       if (state.log) setGeo(state.log, { status: 'off' });
     },
-    'log-category': function (t) { pickCategory(t.getAttribute('data-key')); },
+    'log-category': function (t) { pickCategory(t.getAttribute('data-key')); jumpToChoice(); },
     'log-preset': function (t) { pickPreset(t.getAttribute('data-key')); },
     'log-shot': function (t) {
       var ls = state.log;
       if (!ls) return;
       ls.category = 'spirituose'; ls.sizeMl = 40;
       pickPreset(t.getAttribute('data-key'));
+      jumpToChoice();
     },
     'dev-open': function () {
       if (window.RoundsDev) window.RoundsDev.open(sb, logError);
@@ -4507,6 +4530,7 @@
       ls.category = f.category; ls.custom = f.custom; ls.presetKey = f.presetKey;
       ls.name = f.name; ls.abv = f.abv; ls.sizeMl = f.sizeMl;
       renderSheet();
+      jumpToChoice();
     },
     'log-custom': function () { state.log.custom = true; state.log.presetKey = null; state.log.name = ''; renderSheet(); },
     'open-camera': openCamera,
@@ -4671,6 +4695,39 @@
       if (!r || !it) return;
       if (await ask({ title: 'Rang „' + r.name + '“ kaufen?', text: 'Kostet ' + Logic.money(it.price) + ' Credits. Das lässt sich nicht rückgängig machen.', ok: 'Kaufen' }) === null) return;
       creditCall('buy_rank', { p_item: id }, 'Neuer Rang: ' + r.name);
+    },
+    'buy-boost': async function () {
+      var c = state.credit;
+      if (!c) return;
+      if (await ask({ title: 'Booster starten?', text: 'Kostet ' + Logic.money(c.boost_price) + ' Credits und läuft ab sofort 60 Minuten.', ok: 'Starten' }) === null) return;
+      return creditCall('buy_boost', {}, 'Booster läuft 60 Minuten');
+    },
+    'open-box': async function () {
+      if (state.creditBusy || !state.credit) return;
+      state.creditBusy = true;
+      try {
+        var r = await sb.rpc('open_box');
+        if (r.error) { logError('Box öffnen', r.error); toast(humanError(r.error), 'bad'); return; }
+        applyCredit(r.data.state);
+        refreshGroupSheet();
+        render(true);
+        window.RoundsExtras.reveal(r.data.item);
+      } catch (e) { logError('Box öffnen', e); toast(humanError(e), 'bad'); }
+      finally { state.creditBusy = false; }
+    },
+    'equip-skin': function (t) {
+      return creditCall('equip_skin', { p_kind: t.getAttribute('data-kind'), p_item: t.getAttribute('data-id') || null }, null);
+    },
+    'body-off': function () {
+      window.RoundsExtras.saveBody(state.uid, { off: true });
+      render(true);
+      toast('Aus. Du findest es unter Gruppe, Mein Profil & Gerät.');
+    },
+    'body-delete': function () {
+      window.RoundsExtras.saveBody(state.uid, null);
+      closeSheet();
+      render(true);
+      toast('Angaben gelöscht.');
     },
     'equip-rank': function (t) {
       var id = t.getAttribute('data-id') || null;
@@ -4917,6 +4974,18 @@
         state.renameOpen = false;
         render(false);
         toast('Gruppenname geändert.', 'good');
+        return;
+      }
+      case 'body-form': {
+        var bf = new FormData(form);
+        var num = function (k) { return Number(String(bf.get(k) || '').trim().replace(',', '.')) || 0; };
+        var body = { kg: num('kg'), cm: num('cm'), age: num('age') || null, sex: String(bf.get('sex') || '') };
+        if (!Logic.validBody(body)) { setMsg('group-msg', 'Gewicht 35 bis 250 kg und Größe 130 bis 230 cm eintragen.'); return; }
+        if (body.age !== null && (body.age < 16 || body.age > 100)) { setMsg('group-msg', 'Alter 16 bis 100 oder leer lassen.'); return; }
+        if (!window.RoundsExtras.saveBody(state.uid, body)) { setMsg('group-msg', 'Speichern geht auf diesem Gerät nicht (privater Modus?).'); return; }
+        closeSheet();
+        render(true);
+        toast('Gespeichert, nur auf diesem Gerät.', 'good');
         return;
       }
       case 'rename-form': {
