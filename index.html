@@ -463,9 +463,6 @@ a.btn{text-decoration:none}
 .lg-dot{position:absolute;left:50%;top:5.5px;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--vio);border:5px solid var(--bg);box-shadow:0 0 16px rgba(224,138,156,.75)}
 @keyframes lgspin{from{transform:rotate(40deg)}to{transform:rotate(400deg)}}
 .auth-card.lg h1{font-size:46px;margin:0;text-shadow:0 0 28px rgba(240,184,90,.3)}
-.lg-feats{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
-.lg-feat{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:rgba(29,16,23,.6);color:var(--mut);font-size:13px;font-weight:600}
-.lg-feat .ic{width:16px;height:16px;color:var(--vio)}
 .lg-form{padding:18px;border-radius:22px;border:1px solid var(--line);background:rgba(29,16,23,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 
 /* Rangliste und Podium */
@@ -595,7 +592,7 @@ html,body{overflow-x:hidden;overflow-x:clip}
 input:focus-visible,select:focus-visible{outline-offset:2px}
 
 /* Buttons: Text bricht nie um */
-.btn,.chip,.badge,.seg button,.linkbtn,.cam-link,.lg-feat,.tabs button,.cat,.gain-chip,.dispute-flag{white-space:nowrap}
+.btn,.chip,.badge,.seg button,.linkbtn,.cam-link,.tabs button,.cat,.gain-chip,.dispute-flag{white-space:nowrap}
 .chip{max-width:100%}
 
 /* Kleine Schrift nie dünn */
@@ -611,7 +608,7 @@ input:focus-visible,select:focus-visible{outline-offset:2px}
 
 /* Icon-Strichstärke passt zur Schrift daneben */
 .ic{stroke-width:var(--sw,1.8)}
-.btn,.linkbtn,.tabs button,.seg button,.lg-feat,.cat{--sw:2}
+.btn,.linkbtn,.tabs button,.seg button,.cat{--sw:2}
 .badge,.sheet-head,.card h2,.gh,.pod,.ach b{--sw:2.3}
 .tabs .plus{--sw:2.4}
 .tabs .ic,.icon-btn .ic{--sw:2}
@@ -630,7 +627,7 @@ em{border-color:var(--vio-35)}
 .mcard .members li+li{border-top:0}
 .row{border-color:transparent}
 .tile,.ach{border-color:transparent;background-color:var(--glass-2)}
-.card,.post,.chip,.lg-form,.fold,.mcard,.lg-feat{border-color:var(--line)}
+.card,.post,.chip,.lg-form,.fold,.mcard{border-color:var(--line)}
 .sheet-card::before{background:var(--line-hi)}
 
 /* Tiefe im Dunkeln: hellere Flächen statt schwacher Schatten, Schatten getönt */
@@ -828,7 +825,6 @@ input[type=text],input[type=email],input[type=password],input[type=number],selec
 .seg button{border-radius:7px}
 .icon-btn{border-radius:9px}
 .chip{border-radius:9px}
-.lg-feat{border-radius:8px;background:transparent}
 .badge{border-radius:6px}
 .gain-chip{border-radius:8px;background:rgba(18,8,13,.85)}
 .photo-btn{border:1px dashed var(--line-hi);background:transparent;color:var(--mut);border-radius:10px}
@@ -1191,7 +1187,6 @@ em{border-color:var(--vio-35)}
 @media (prefers-reduced-motion:reduce){.tabs .tab-indicator,.seg-indicator{transition:none}}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .prow select{width:auto;min-width:140px}
-.sheet-card:has(#log-photo .photo-btn) .sheet-foot{display:none}
 #log-photo .photo-btn{border:2px solid var(--gold)}
 .fold.more>summary{color:var(--mut)}
 .usage-ask p{margin:0 0 10px;font-size:14px}
@@ -1294,8 +1289,10 @@ input:not([type=checkbox]),select,textarea{font-size:16px}
 
 
 /*D12START*/
-#screen-auth{overflow-x:clip;padding-top:calc(30px + env(safe-area-inset-top))}
-.dots-hero{display:block;width:min(100vw,520px);margin:0 0 0 calc(50% - min(100vw,520px) / 2);height:clamp(240px,32vh,290px)}
+/* minmax(0,1fr): Die Punkte-Fläche ist 100vw breit und würde die Spalte sonst über den Rand drücken. */
+#screen-auth{grid-template-columns:minmax(0,1fr);overflow-x:clip;padding-top:calc(30px + env(safe-area-inset-top))}
+.dots-hero{display:block;width:min(100vw,520px);margin:0 0 0 calc(50% - min(100vw,520px) / 2);height:clamp(140px,21vh,290px)}
+.auth-card.lg h1{line-height:1.1}
 .dots-hero canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
 .dbar{display:block;width:100%;height:14px;margin-top:6px;touch-action:pan-y}
 .pod .dbar{margin-top:8px}
@@ -2355,6 +2352,68 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 .wstep small{color:var(--mut);font-size:12px}
 @media (prefers-reduced-motion:reduce){.mz-peek,.way-ring .prg,.way-cmp i,.way-bar i{transition:none}.wheel-pt.tick{animation:none}}
 /*P52END*/
+/*P57: Getränk loggen auf einen Blick. Suchfeld und Fuß stehen fest, nur die Mitte scrollt. */
+.sheet:has(.log-card){padding-top:env(safe-area-inset-top)}
+.log-card{height:94dvh;max-height:min(94dvh,100%)}
+.log-card .sheet-head{padding:4px 10px 8px 18px}
+.log-card .sheet-head>.icon-btn{position:relative}
+.log-card .sheet-head>.icon-btn::after{content:"";position:absolute;inset:-6px}
+.sheet .mode-chips .chip,.log-card .shot-btns .btn{min-height:44px}
+.log-card .custom{gap:8px}
+.log-card .custom .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+input::placeholder{color:var(--mut);opacity:1}
+.linkbtn:focus-visible{outline-color:var(--gold)}
+/* Eckiges Häkchen: Der runde Feldradius machte aus dem Fokusrahmen eine goldene Scheibe dahinter. */
+label.check input:not(.sw){border-radius:4px;outline-offset:3px}
+#auth-msg{scroll-margin:16px 0 calc(16px + env(safe-area-inset-bottom))}
+.log-search{flex:none;margin:0 16px 8px}
+.log-card .sheet-body{flex:1 1 auto;min-height:0;padding-top:4px}
+.log-part{flex:none;display:flex;flex-direction:column;gap:10px}
+#log-form{gap:8px}
+.recent{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.recent .chip{align-items:flex-start;overflow:hidden}
+.recent .chip span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cats.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:0;overflow:visible;-webkit-mask-image:none;mask-image:none}
+.cats.grid .cat{height:76px;align-items:center;justify-content:center;gap:4px;padding:6px 2px;border-radius:14px;text-align:center;white-space:normal}
+.cats.grid .cat-art{width:34px;height:34px;margin:0}
+.cats.grid .cat-art .ic{width:24px;height:24px;margin:5px}
+.cats.grid .cat-name{font-size:12px}
+.cats.grid .own{grid-column:1/-1;flex-direction:row;height:48px}
+.hits-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hits-top .label,.hits-top .linkbtn{margin:0}
+.hits{border-radius:18px;overflow:hidden;background:var(--s1)}
+.hit,#log-picked{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 12px;border:0;background:transparent;color:var(--tx);text-align:left;cursor:pointer}
+.hit.slim{min-height:44px}
+.hit+.hit{border-top:.5px solid var(--sep)}
+.hit:active{background:var(--fill)}
+.hit:focus-visible,#log-picked:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.hit .ill,#log-picked .ill{flex:none;width:32px;height:32px}
+.hit>.ic{margin:0 5px;color:var(--gold)}
+.hit-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.hit-t>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hit-t small{font-size:12px;color:var(--mut)}
+.hit.own small{white-space:normal;overflow-wrap:anywhere}
+.hit-abv{flex:none;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+#log-picked{min-height:56px;border-radius:14px;background:linear-gradient(100deg,oklch(.32 .07 var(--h,60)),var(--s1) 70%)}
+#log-picked .hit-abv{color:var(--gold);font-weight:600}
+.sizes{flex-wrap:nowrap;gap:6px}
+.sizes .chip.size{flex:1 1 0;min-width:0;flex-direction:row;align-items:center;justify-content:center;gap:6px;padding:8px 4px;font-size:14px}
+.log-card .preview{padding:8px 14px}
+.log-card .note{margin-top:4px}
+.log-card .photo-btn,.log-card .song-add{display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:14px;row-gap:0;align-items:center;justify-items:start;padding:9px 16px;min-height:60px;text-align:left}
+.log-card .photo-btn .ic,.log-card .song-add .ic{grid-row:1/3;width:28px;height:28px}
+.log-card .shot{max-height:min(300px,24dvh)}
+.log-card .song-add{padding:8px 16px;min-height:56px}
+.log-card .song-add small{text-align:left}
+.log-card .fold.more{padding:4px 16px}
+.log-card .fold.more[open]{padding-bottom:14px}
+.log-card .sheet-foot{flex:none;padding-top:8px}
+.sheet-foot .msg{margin-bottom:8px}
+.sheet-foot .msg:empty,#log-ask:empty,#log-geo-home:empty{display:none}
+#log-ask .geo{flex-direction:column;align-items:stretch;gap:0;margin-bottom:8px;font-size:12px}
+#log-ask .btn{flex:1;min-height:44px;padding:8px 12px}
+@media (max-width:340px){.cats.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/*P57END*/
 </style>
 </head>
 <body>
@@ -2519,6 +2578,7 @@ button.hist-photo:focus-visible{outline:2px solid var(--gold);outline-offset:2px
 <script src="leaflet.js"></script>
 <script src="config.js"></script>
 <script src="push-key.js"></script>
+<script src="drinks.js"></script>
 <script src="logic.js"></script>
 <script src="bg.js"></script>
 <script src="extras.js"></script>

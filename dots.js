@@ -151,7 +151,8 @@
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var hx = W / 2 + (c - (cols - 1) / 2) * gap, hy = H / 2 + (r - (rows - 1) / 2) * gap;
-        var lx = (hx - W / 2) / hb, ly = (hy - H / 2) / hb + 0.5;
+        // 1e-6: Bei gerader Spaltenzahl liegen Punkte genau auf Zellgrenzen, Rundung würde die Schrift verzerren.
+        var lx = (hx - W / 2) / hb + 1e-6, ly = (hy - H / 2) / hb + 0.5;
         var hw = bottleHalfWidth(ly);
         if (hw <= 0 || Math.abs(lx) > hw) continue;
         dots.push({ hx: hx, hy: hy, col: bottlePixel(lx, ly, hw, cell), label: inLabel(lx, ly, hw) });
@@ -305,7 +306,9 @@
     var sz = sizeCanvas(canvas, 360, 270);
     var W = sz.W, H = sz.H, dpr = sz.dpr;
     var cw = canvas.width, ch = canvas.height;
-    var bottle = buildBottle(W, H, BOTTLE_GAP);
+    // Unter 240 px Höhe schrumpft das Raster mit, sonst ist der Schriftzug breiter als das Etikett.
+    var gap = BOTTLE_GAP * Math.min(1, H / 240);
+    var bottle = buildBottle(W, H, gap);
     var back = buildBackdrop(W, H, BACK_GAP);
     var nb = bottle.length, n = nb + back.length;
     var hx = new Float32Array(n), hy = new Float32Array(n);
@@ -382,7 +385,7 @@
       draw: function () {
         data.fill(0);
         var litOn = smooth((age - 1.0) / 0.9);
-        var rB = BOTTLE_GAP * 0.47 * dpr, rD = (BOTTLE_GAP * 0.47 + (BACK_GAP / BOTTLE_GAP - 1) * 0.1) * dpr;
+        var rB = gap * 0.47 * dpr, rD = (BOTTLE_GAP * 0.47 + (BACK_GAP / BOTTLE_GAP - 1) * 0.1) * dpr;
         var i, ap, a, t;
         for (i = 0; i < n; i++) {
           ap = smooth((age - wk[i]) / 0.25);

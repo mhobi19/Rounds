@@ -1,9 +1,9 @@
 /* Rounds: nur Dateien der App zwischenspeichern, keine API- oder privaten Fotodaten. */
-var VERSION = 'runde-v82';
+var VERSION = 'runde-v83';
 var SCOPE = new URL(self.registration.scope).pathname;
 var CACHE_NAME = VERSION + '@' + SCOPE;
 var SHELL = [
-  './', 'index.html', 'app.js', 'tutorial.js', 'fx.js', 'muutze.js', 'patchnotes.js', 'developer.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'push-key.js', 'supabase.js', 'leaflet.js',
+  './', 'index.html', 'app.js', 'tutorial.js', 'fx.js', 'muutze.js', 'patchnotes.js', 'developer.js', 'drinks.js', 'logic.js', 'views.js', 'queue.js', 'dots.js', 'bg.js', 'push-key.js', 'supabase.js', 'leaflet.js',
   'stories-core.js', 'stories-ui.js', 'stories.css', 'extras.js', 'extras.css', 'manifest.webmanifest',
   'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'og.jpg', 'datenschutz.html', 'impressum.html'
 ];

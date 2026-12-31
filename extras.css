@@ -29,8 +29,6 @@
 
 .boost-mark{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--gold);color:#2a1706;font-size:11px;font-weight:700;vertical-align:1px;font-variant-numeric:tabular-nums}
 .preview .boost-note{font-size:13px;color:var(--gold);font-weight:600}
-#log-preview.picked{animation:picked 1.3s ease-out}
-@keyframes picked{0%,55%{box-shadow:0 0 0 2px var(--gold)}100%{box-shadow:0 0 0 2px transparent}}
 #log-preview{border-radius:14px}
 
 .seller{display:flex;align-items:center;gap:10px}
@@ -94,7 +92,7 @@
 @keyframes crate{0%,100%{transform:none}15%{transform:rotate(-7deg)}30%{transform:rotate(7deg)}45%{transform:rotate(-9deg)}60%{transform:rotate(9deg)}75%{transform:scale(1.08)}100%{transform:scale(1.5);opacity:0}}
 @keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){
-  .mood .mz-slot,.bub,#log-preview.picked{animation:none!important}
+  .mood .mz-slot,.bub{animation:none!important}
   .bub{display:none}
   .rv-crate{display:none}
   .rv-item{animation:none;opacity:1}

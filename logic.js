@@ -2,11 +2,11 @@
    Läuft im Browser (window.RundeLogic) und in Node (Tests). Kein Netzwerk, kein DOM. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./drinks.js'));
   } else {
-    root.RundeLogic = factory();
+    root.RundeLogic = factory(root.RoundsDrinks || []);
   }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Drinks) {
   'use strict';
 
   var POINT_DIVISOR = 5;
@@ -21,9 +21,9 @@
     { key: 'radler', label: 'Radler', refMl: 2500, maxMl: 1500, sizes: [330, 500, 1000], defaultSize: 500 },
     { key: 'wein', label: 'Wein', refMl: 200, maxMl: 500, sizes: [100, 200, 250], defaultSize: 200 },
     { key: 'sekt', label: 'Sekt', refMl: 100, maxMl: 300, sizes: [100, 150], defaultSize: 100 },
-    { key: 'spirituose', label: 'Spirituose', refMl: 160, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'spirituose', label: 'Spirituose', refMl: 91, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
     { key: 'cocktail', label: 'Cocktail', refMl: 300, maxMl: 600, sizes: [200, 300, 400], defaultSize: 300 },
-    { key: 'likoer', label: 'Likör', refMl: 160, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
+    { key: 'likoer', label: 'Likör', refMl: 91, maxMl: 100, sizes: [20, 40], defaultSize: 40 },
     { key: 'longdrink', label: 'Longdrink', refMl: 300, maxMl: 600, sizes: [200, 330, 400], defaultSize: 330 },
     { key: 'gluehwein', label: 'Glühwein', refMl: 200, maxMl: 500, sizes: [200, 300, 400], defaultSize: 200 },
     { key: 'cidre', label: 'Cidre & Seltzer', refMl: 330, maxMl: 1000, sizes: [330, 500], defaultSize: 330 },
@@ -31,19 +31,20 @@
     { key: 'bowle', label: 'Bowle', refMl: 200, maxMl: 500, sizes: [200, 300], defaultSize: 200 }
   ];
 
+  /* Klassiker zuerst, danach die Bibliothek aus drinks.js. aka: weitere Suchwörter. */
   var PRESETS = [
-    { key: 'pils', name: 'Pils', category: 'bier', abv: 4.9 },
+    { key: 'pils', name: 'Pils', category: 'bier', abv: 4.9, aka: 'Pilsener, Pilsner' },
     { key: 'helles', name: 'Helles', category: 'bier', abv: 5.0 },
-    { key: 'weizen', name: 'Weizen', category: 'bier', abv: 5.4 },
-    { key: 'alt', name: 'Alt', category: 'bier', abv: 4.8 },
-    { key: 'koelsch', name: 'Kölsch', category: 'bier', abv: 4.8 },
+    { key: 'weizen', name: 'Weizen', category: 'bier', abv: 5.4, aka: 'Weißbier, Hefeweizen' },
+    { key: 'alt', name: 'Alt', category: 'bier', abv: 4.8, ml: 200 },
+    { key: 'koelsch', name: 'Kölsch', category: 'bier', abv: 4.8, ml: 200 },
     { key: 'radler', name: 'Radler', category: 'radler', abv: 2.5 },
     { key: 'alster', name: 'Alster', category: 'radler', abv: 2.5 },
     { key: 'weisswein', name: 'Weißwein', category: 'wein', abv: 11.5 },
     { key: 'rotwein', name: 'Rotwein', category: 'wein', abv: 13 },
     { key: 'sekt', name: 'Sekt', category: 'sekt', abv: 11 },
     { key: 'prosecco', name: 'Prosecco', category: 'sekt', abv: 11 },
-    { key: 'vodka', name: 'Vodka', category: 'spirituose', abv: 40 },
+    { key: 'vodka', name: 'Vodka', category: 'spirituose', abv: 40, aka: 'Wodka' },
     { key: 'jaeger', name: 'Jägermeister', category: 'spirituose', abv: 35 },
     { key: 'tequila', name: 'Tequila', category: 'spirituose', abv: 38 },
     { key: 'sambuca', name: 'Sambuca', category: 'spirituose', abv: 38 },
@@ -57,19 +58,19 @@
     { key: 'gintonic', name: 'Gin Tonic', category: 'cocktail', abv: 9 },
     { key: 'moscowmule', name: 'Moscow Mule', category: 'cocktail', abv: 10 },
     { key: 'mojito', name: 'Mojito', category: 'cocktail', abv: 11 },
-    { key: 'caipi', name: 'Caipirinha', category: 'cocktail', abv: 15 },
-    { key: 'cubalibre', name: 'Cuba Libre', category: 'cocktail', abv: 8 },
-    { key: 'longisland', name: 'Long Island Iced Tea', category: 'cocktail', abv: 18 },
+    { key: 'caipi', name: 'Caipirinha', category: 'cocktail', abv: 15, ml: 200 },
+    { key: 'cubalibre', name: 'Cuba Libre', category: 'cocktail', abv: 8, aka: 'Rum Cola, Bacardi Cola' },
+    { key: 'longisland', name: 'Long Island Iced Tea', category: 'cocktail', abv: 18, ml: 200 },
     { key: 'pinacolada', name: 'Piña Colada', category: 'cocktail', abv: 12 },
     { key: 'sexonthebeach', name: 'Sex on the Beach', category: 'cocktail', abv: 10 },
     { key: 'baileys', name: 'Baileys', category: 'likoer', abv: 17 },
     { key: 'amaretto', name: 'Amaretto', category: 'likoer', abv: 21 },
     { key: 'eierlikoer', name: 'Eierlikör', category: 'likoer', abv: 20 },
     { key: 'limoncello', name: 'Limoncello', category: 'likoer', abv: 28 },
-    { key: 'pfeffi', name: 'Pfefferminzlikör', category: 'likoer', abv: 21 },
+    { key: 'pfeffi', name: 'Pfefferminzlikör', category: 'likoer', abv: 21, aka: 'Pfeffi' },
     { key: 'vodkaenergy', name: 'Vodka Energy', category: 'longdrink', abv: 6 },
     { key: 'vodkalemon', name: 'Vodka Lemon', category: 'longdrink', abv: 6 },
-    { key: 'whiskeycola', name: 'Whiskey Cola', category: 'longdrink', abv: 6 },
+    { key: 'whiskeycola', name: 'Whiskey Cola', category: 'longdrink', abv: 6, aka: 'Jacky Cola' },
     { key: 'ginlemon', name: 'Gin Lemon', category: 'longdrink', abv: 6 },
     { key: 'jaegerorange', name: 'Jäger Orange', category: 'longdrink', abv: 7 },
     { key: 'gluehwein', name: 'Glühwein', category: 'gluehwein', abv: 9 },
@@ -77,7 +78,7 @@
     { key: 'glueh_schuss', name: 'Glühwein mit Schuss', category: 'gluehwein', abv: 14 },
     { key: 'feuerzange', name: 'Feuerzangenbowle', category: 'gluehwein', abv: 12 },
     { key: 'cidre', name: 'Cidre', category: 'cidre', abv: 4.5 },
-    { key: 'apfelwein', name: 'Apfelwein', category: 'cidre', abv: 6 },
+    { key: 'apfelwein', name: 'Apfelwein', category: 'cidre', abv: 6, aka: 'Äppler, Ebbelwoi, Most, Viez' },
     { key: 'hardseltzer', name: 'Hard Seltzer', category: 'cidre', abv: 5 },
     { key: 'bock', name: 'Bockbier', category: 'craft', abv: 7 },
     { key: 'doppelbock', name: 'Doppelbock', category: 'craft', abv: 8 },
@@ -85,8 +86,8 @@
     { key: 'stout', name: 'Stout', category: 'craft', abv: 6 },
     { key: 'sangria', name: 'Sangria', category: 'bowle', abv: 7 },
     { key: 'erdbeerbowle', name: 'Erdbeerbowle', category: 'bowle', abv: 8 },
-    { key: 'maibowle', name: 'Maibowle', category: 'bowle', abv: 10 }
-  ];
+    { key: 'maibowle', name: 'Maibowle', category: 'bowle', abv: 10, aka: 'Waldmeisterbowle' }
+  ].concat(Drinks);
 
   var COLORS = ['#f0b85a', '#e2735f', '#d9709a', '#7fb08a', '#6fa3d6', '#e58d45', '#5fb5ad', '#a9bf5a', '#cdb48a', '#a99ae0'];
 
@@ -106,6 +107,77 @@
 
   function presetsOf(categoryKey) {
     return PRESETS.filter(function (p) { return p.category === categoryKey; });
+  }
+
+  /* Mengen-Knöpfe: die der Art, dazu die eigene Menge des Getränks. */
+  function sizesOf(cat, preset) {
+    var own = preset && preset.ml;
+    if (!own || cat.sizes.indexOf(own) !== -1) return cat.sizes;
+    return cat.sizes.concat(own).sort(function (a, b) { return a - b; });
+  }
+
+  /* ---------- Getränkesuche ---------- */
+  /* Klein, ohne Akzente. ä und ae werden beide zu a (ebenso o und u), damit beide Schreibweisen treffen. */
+  function foldText(s) {
+    return String(s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f'’`´]/g, '')
+      .replace(/ı/g, 'i').replace(/([aou])e/g, '$1').replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  /* Wenigste Tippfehler (falsch, fehlend, zu viel, vertauscht), um q in irgendeinen Anfang von w zu verwandeln. */
+  function typoDistance(q, w) {
+    var before = null, prev = [], i, j;
+    for (j = 0; j <= w.length; j++) prev.push(j);
+    for (i = 1; i <= q.length; i++) {
+      var row = [i];
+      for (j = 1; j <= w.length; j++) {
+        var v = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (q[i - 1] === w[j - 1] ? 0 : 1));
+        if (before && j > 1 && q[i - 1] === w[j - 2] && q[i - 2] === w[j - 1]) v = Math.min(v, before[j - 2] + 1);
+        row.push(v);
+      }
+      before = prev; prev = row;
+    }
+    return Math.min.apply(null, prev);
+  }
+  function typosAllowed(len) { return len < 4 ? 0 : (len < 8 ? 1 : 2); }
+
+  /* Kleiner ist besser: 0 genau, 0.5 Art, 1 Namensanfang, 2 Wortanfänge, 3 enthalten, 4 Anfang der Art, ab 5 unscharf. */
+  function searchRank(q, tokens, name) {
+    var qc = q.replace(/ /g, ''), nc = name.replace(/ /g, ''), words = name.split(' ');
+    if (nc === qc) return 0;
+    if (nc.indexOf(qc) === 0) return 1;
+    if (tokens.every(function (t) { return words.some(function (w) { return w.indexOf(t) === 0; }); })) return 2;
+    if (qc.length > 2 && nc.indexOf(qc) !== -1) return 3;
+    var d = typoDistance(qc, nc);
+    if (d <= typosAllowed(qc.length)) return 5 + d;
+    var sum = 0;
+    var ok = tokens.every(function (t) {
+      var best = Math.min.apply(null, words.map(function (w) { return typoDistance(t, w); }));
+      sum += best;
+      return best <= typosAllowed(t.length);
+    });
+    return ok ? 5.5 + sum : Infinity;
+  }
+
+  var searchIndex = null;
+  function searchDrinks(query, limit) {
+    var q = foldText(query);
+    if (!q) return [];
+    if (!searchIndex) {
+      searchIndex = PRESETS.map(function (p) {
+        return { p: p, names: [p.name].concat(p.aka ? p.aka.split(',') : []).map(foldText), cat: foldText(categoryByKey(p.category).label) };
+      });
+    }
+    var tokens = q.split(' ');
+    var hits = [];
+    searchIndex.forEach(function (e, i) {
+      var r = Math.min.apply(null, e.names.map(function (n, k) { return searchRank(q, tokens, n) + (k ? 0.1 : 0); }));
+      if (q === e.cat) r = Math.min(r, 0.5);
+      else if (r > 4 && q.length > 2 && e.cat.indexOf(q) === 0) r = 4;
+      if (r < Infinity) hits.push({ p: e.p, r: r, i: i });
+    });
+    hits.sort(function (a, b) { return a.r - b.r || a.i - b.i; });
+    var clear = hits.filter(function (h) { return h.r < 5; });
+    return (clear.length >= 8 ? clear : hits).slice(0, limit || 40).map(function (h) { return h.p; });
   }
 
   function pad(n) { return n < 10 ? '0' + n : String(n); }
@@ -577,7 +649,7 @@
     presetsOf(cat.key).forEach(function (p) {
       if (!preset && p.name.toLowerCase() === String(entry.name).toLowerCase() && Math.round(p.abv * 10) === abvT) preset = p;
     });
-    var standard = !!preset && cat.sizes.indexOf(Number(entry.volume_ml)) !== -1;
+    var standard = !!preset && sizesOf(cat, preset).indexOf(Number(entry.volume_ml)) !== -1;
     return {
       category: cat.key, custom: !standard, presetKey: standard ? preset.key : null,
       name: standard ? preset.name : String(entry.name), abv: standard ? preset.abv : Number(entry.abv), sizeMl: Number(entry.volume_ml)
@@ -1088,6 +1160,8 @@
     categoryByKey: categoryByKey,
     presetByKey: presetByKey,
     presetsOf: presetsOf,
+    sizesOf: sizesOf,
+    searchDrinks: searchDrinks,
     pointsRaw: pointsRaw,
     bierTenths: bierTenths,
     COUNTER_KINDS: COUNTER_KINDS,

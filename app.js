@@ -114,11 +114,15 @@
     if (!el) return;
     el.textContent = text || '';
     el.className = 'msg' + (ok ? ' ok' : '');
+    if (text && id === 'auth-msg') el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   function humanError(e) {
     var m = (e && e.message) ? String(e.message) : String(e || 'Unbekannter Fehler');
     if (/invalid login credentials/i.test(m)) return 'E-Mail oder Passwort falsch.';
+    if (/email not confirmed/i.test(m)) return 'Bitte bestätige zuerst deine E-Mail über den Link, den wir dir geschickt haben.';
+    if (/email signups are disabled/i.test(m)) return 'Registrieren mit E-Mail ist gerade nicht möglich.';
+    if (/email logins are disabled/i.test(m)) return 'Anmelden mit E-Mail ist gerade nicht möglich.';
     if (/already registered|already been registered/i.test(m)) return 'Diese E-Mail ist schon registriert. Bitte anmelden.';
     if (/different from the old password/i.test(m)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
     if (/password should be|weak password/i.test(m)) return 'Passwort zu schwach. Mindestens 8 Zeichen.';
@@ -270,8 +274,10 @@
     $('screen-app').hidden = true;
     document.body.setAttribute('data-scene', 'auth');
     var a = $('screen-auth');
+    var previous = a.hidden ? null : captureSegPositions(a);
     a.innerHTML = Views.authView(state.authMode);
     a.hidden = false;
+    slideSegIndicators(a, previous);
     try { if (window.RoundsDots) window.RoundsDots.hero($('dots-hero')); } catch (e) { logError('Startseite Punkte', e); }
     closeSheet();
   }
@@ -2167,6 +2173,7 @@
     if (!view) return;
     view.addEventListener('scroll', syncHead, { passive: true });
     window.addEventListener('resize', placeTabThumb);
+    window.addEventListener('resize', function () { if (!$('screen-auth').hidden) slideSegIndicators($('screen-auth')); });
     if (up) {
       view.addEventListener('scroll', function () { up.hidden = view.scrollTop < 600; }, { passive: true });
       up.addEventListener('click', function () {
@@ -2438,9 +2445,11 @@
     var p = Logic.presetByKey('pils');
     state.log = {
       category: 'bier', presetKey: p.key, custom: false, name: p.name, abv: p.abv, sizeMl: 500,
+      step: 'find', browse: null, q: '',
       blob: null, previewUrl: null, geo: { status: 'pending' }, saving: false, recent: loadRecent()
     };
     renderSheet();
+    bindSheetViewport(true);
     startGeo();
     var ls = state.log;
     loadToday().then(function () { if (state.log === ls) updateLogUI(); });
@@ -2465,16 +2474,32 @@
   var TAB_ORDER = ['rank', 'feed', 'map', 'group'];
   var slideDir = null;
 
-  function renderSheet() {
-    var s = $('sheet');
+  /* focus: Selektor, der nach dem Neuzeichnen den Fokus bekommt (Tastatur, Screenreader). */
+  function renderSheet(focus) {
+    var s = $('sheet'), card = $('log-card');
     var body = s.querySelector('.sheet-body');
-    var scroll = body ? body.scrollTop : 0;
+    var scroll = body && card && card.getAttribute('data-mode') === Views.logMode(state.log) ? body.scrollTop : 0;
     s.innerHTML = Views.logSheetView(state.log, logCtx());
-    revealCat(s);
     showSheet(s);
     document.body.style.overflow = 'hidden';
     var nb = s.querySelector('.sheet-body');
     if (nb) nb.scrollTop = scroll;
+    var el = focus ? s.querySelector(focus) : null;
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  /* Beim Tippen nur Liste und Sichtbarkeit ändern: Das Suchfeld behält Fokus und Tastatur. */
+  function updateFind() {
+    var ls = state.log, card = $('log-card');
+    if (!ls || !card) return;
+    var mode = Views.logMode(ls);
+    card.setAttribute('data-mode', mode);
+    $('log-start').hidden = mode !== 'start';
+    $('log-found').hidden = mode !== 'hits';
+    $('log-form').hidden = $('log-foot').hidden = mode !== 'form';
+    $('log-hits').innerHTML = Views.logHits(ls);
+    $('log-hits-n').textContent = Views.logHitsTitle(ls);
+    card.querySelector('.sheet-body').scrollTop = 0;
   }
 
   function closeSheet() {
@@ -2482,6 +2507,7 @@
     state.person = null;
     state.pushHelp = false;
     stopChat();
+    bindSheetViewport(false);
     if (snd.source === 'log' || snd.source === 'try') stopSong();
     if (state.log && state.log.previewUrl) URL.revokeObjectURL(state.log.previewUrl);
     state.log = null;
@@ -2493,17 +2519,6 @@
     s.innerHTML = '';
     document.body.style.overflow = '';
     closeCameraOverlay();
-  }
-
-  /* Nach einem Schnellwahl-Tipp zur Auswahl springen und sie kurz umranden. */
-  function jumpToChoice() {
-    var s = $('sheet'), body = s.querySelector('.sheet-body'), el = $('log-preview');
-    if (!body || !el) return;
-    var top = body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
-    body.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
-    el.classList.remove('picked');
-    void el.offsetWidth;
-    el.classList.add('picked');
   }
 
   function updateLogUI() {
@@ -2521,7 +2536,12 @@
   function setGeo(ls, geo) {
     if (state.log !== ls) return;
     ls.geo = geo;
-    var el = $('log-geo'); if (el) el.innerHTML = Views.geoLine(geo);
+    var el = $('log-geo');
+    if (el) {
+      // Die offene Frage steht fest über Speichern, alles andere liegt unter Mehr.
+      $(geo.status === 'ask' ? 'log-ask' : 'log-geo-home').appendChild(el);
+      el.innerHTML = Views.geoLine(geo);
+    }
     var sum = $('log-more-sum'); if (sum) sum.textContent = Views.moreLabel(ls);
   }
 
@@ -2549,24 +2569,57 @@
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
   }
 
-  function pickCategory(key) {
+  /* Zurück zur Auswahl: browse zeigt die Liste einer Art, null den Einstieg. */
+  function browseLog(key, focus) {
     var ls = state.log;
-    var cat = Logic.categoryByKey(key);
-    var p = Logic.presetsOf(key)[0];
-    ls.custom = false;
-    ls.category = key;
-    ls.presetKey = p.key; ls.name = p.name; ls.abv = p.abv;
-    ls.sizeMl = cat.defaultSize;
-    renderSheet();
+    if (!ls) return;
+    ls.step = 'find'; ls.browse = key; ls.q = '';
+    renderSheet(focus);
   }
 
-  function pickPreset(key) {
+  function showPicked() {
+    var ls = state.log;
+    ls.step = 'form'; ls.browse = null; ls.q = '';
+    renderSheet('#log-picked');
+  }
+
+  function pickPreset(key, sizeMl) {
     var ls = state.log;
     var p = Logic.presetByKey(key);
-    if (!p) return;
+    if (!ls || !p) return;
+    var keep = !ls.custom && ls.presetKey === p.key && ls.category === p.category;
     ls.custom = false;
+    ls.category = p.category;
     ls.presetKey = p.key; ls.name = p.name; ls.abv = p.abv;
-    renderSheet();
+    if (sizeMl || !keep) ls.sizeMl = sizeMl || p.ml || Logic.categoryByKey(p.category).defaultSize;
+    showPicked();
+  }
+
+  function pickCustom(name) {
+    var ls = state.log;
+    if (!ls) return;
+    var searched = !!String(ls.q || '').trim();
+    // Nur „Menge oder Alkohol selbst eingeben“ behält die Werte. Suche und Einstieg beginnen wie openLog mit Bier.
+    if (searched || ls.step === 'find') {
+      ls.category = (!searched && ls.browse) || 'bier';
+      ls.abv = Logic.presetsOf(ls.category)[0].abv;
+      ls.sizeMl = Logic.categoryByKey(ls.category).defaultSize;
+    }
+    ls.custom = true; ls.presetKey = null; ls.name = name || '';
+    ls.typed = {};
+    showPicked();
+  }
+
+  /* Artwechsel bei Eigenes: Unberührte Felder bekommen die Startwerte der neuen Art, Eingetipptes bleibt. */
+  function customCategory(key) {
+    var ls = state.log;
+    if (ls.category === key) return; // input und change melden denselben Wechsel
+    var typed = ls.typed || {};
+    ls.category = key;
+    if (!typed.abv) { ls.abv = Logic.presetsOf(key)[0].abv; $('log-abv').value = Logic.fmt(ls.abv); }
+    if (!typed.ml) { ls.sizeMl = Logic.categoryByKey(key).defaultSize; $('log-ml').value = ls.sizeMl; }
+    $('log-art-hint').hidden = key !== 'spirituose';
+    $('log-picked').outerHTML = Views.logPicked(ls);
   }
 
   /* ---------- Chat ---------- */
@@ -2916,9 +2969,10 @@
     el.scrollTop = (forceBottom || nearBottom) ? el.scrollHeight : top;
   }
 
-  function fitChat() {
+  /* Chat und Getränk loggen: Das Blatt endet über der Bildschirmtastatur. */
+  function fitSheet() {
     var s = $('sheet'), vv = window.visualViewport;
-    if (!s || !state.chat || !vv) return;
+    if (!s || !(state.chat || state.log) || !vv) return;
     s.style.top = vv.offsetTop + 'px';
     s.style.height = vv.height + 'px';
     s.style.bottom = 'auto';
@@ -2926,13 +2980,13 @@
     if (el && vv.height < window.innerHeight - 100) el.scrollTop = el.scrollHeight;
   }
 
-  function bindChatViewport(on) {
+  function bindSheetViewport(on) {
     var vv = window.visualViewport;
     var s = $('sheet');
     if (vv) {
-      vv.removeEventListener('resize', fitChat);
-      vv.removeEventListener('scroll', fitChat);
-      if (on) { vv.addEventListener('resize', fitChat); vv.addEventListener('scroll', fitChat); fitChat(); }
+      vv.removeEventListener('resize', fitSheet);
+      vv.removeEventListener('scroll', fitSheet);
+      if (on) { vv.addEventListener('resize', fitSheet); vv.addEventListener('scroll', fitSheet); fitSheet(); }
     }
     if (!on && s) { s.style.top = ''; s.style.height = ''; s.style.bottom = ''; s.classList.remove('chat-sheet'); }
   }
@@ -2947,7 +3001,7 @@
     badgeRead(c.gid);
     state.chat = null;
     state.unread = 0;
-    bindChatViewport(false);
+    bindSheetViewport(false);
     updateChatBadge();
     checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
   }
@@ -3015,7 +3069,7 @@
     s.innerHTML = Views.chatSheetView(chatViewData());
     showSheet(s);
     document.body.style.overflow = 'hidden';
-    bindChatViewport(true);
+    bindSheetViewport(true);
     loadPush().catch(function (e) { logError('Push laden', e); });
     await loadChat();
     if (!state.chat || state.chat.gid !== gid) return;
@@ -3093,12 +3147,6 @@
   var snd = { el: null, timer: null, token: 0, song: null, source: null, playing: false };
 
   function songsOn() { return !state.prefs || state.prefs.songs !== 'off'; }
-
-  function revealCat(root) {
-    var rail = root && root.querySelector ? root.querySelector('.cats') : null;
-    var on = rail && rail.querySelector('.cat.on');
-    if (on) rail.scrollLeft = Math.max(0, on.offsetLeft - 16);
-  }
 
   function setSongClip(start, len, restart) {
     var ls = state.log;
@@ -3970,6 +4018,8 @@
         var b2 = $('log-save');
         if (b2) { b2.textContent = 'Speichern'; updateSaveBtn(); }
         setMsg('log-msg', humanError(e));
+        // Wer schon weitersucht, sieht den Fuß mit der Meldung nicht.
+        if ($('log-foot') && $('log-foot').hidden) toast(humanError(e), 'bad');
       } else {
         toast(humanError(e), 'bad');
       }
@@ -4541,19 +4591,18 @@
       savePrefs();
       if (state.log) setGeo(state.log, { status: 'off' });
     },
-    'log-category': function (t) { pickCategory(t.getAttribute('data-key')); jumpToChoice(); },
+    'log-category': function (t) { browseLog(t.getAttribute('data-key'), '#log-all'); },
+    'log-all': function () { browseLog(null, '.cat'); },
+    'log-change': function () { browseLog(state.log.custom ? null : state.log.category, state.log.custom ? '.cat' : '#log-all'); },
     'log-preset': function (t) { pickPreset(t.getAttribute('data-key')); },
-    'log-shot': function (t) {
-      var ls = state.log;
-      if (!ls) return;
-      ls.category = 'spirituose'; ls.sizeMl = 40;
-      pickPreset(t.getAttribute('data-key'));
-      jumpToChoice();
-    },
+    'log-shot': function (t) { pickPreset(t.getAttribute('data-key'), 40); },
     'dev-open': function () {
       if (window.RoundsDev) window.RoundsDev.open(sb, logError);
     },
-    'log-size': function (t) { state.log.sizeMl = parseInt(t.getAttribute('data-ml'), 10); renderSheet(); },
+    'log-size': function (t) {
+      state.log.sizeMl = parseInt(t.getAttribute('data-ml'), 10);
+      renderSheet('[data-action="log-size"][data-ml="' + state.log.sizeMl + '"]');
+    },
     'log-recent': function (t) {
       var ls = state.log;
       if (!ls) return;
@@ -4561,10 +4610,10 @@
       if (!f) return;
       ls.category = f.category; ls.custom = f.custom; ls.presetKey = f.presetKey;
       ls.name = f.name; ls.abv = f.abv; ls.sizeMl = f.sizeMl;
-      renderSheet();
-      jumpToChoice();
+      ls.typed = { abv: true, ml: true }; // früher selbst eingetragen, bleibt beim Artwechsel
+      showPicked();
     },
-    'log-custom': function () { state.log.custom = true; state.log.presetKey = null; state.log.name = ''; renderSheet(); },
+    'log-custom': function (t) { pickCustom(t.getAttribute('data-name')); },
     'open-camera': openCamera,
     'cam-capture': capture,
     'cam-close': closeCameraOverlay,
@@ -5098,9 +5147,9 @@
       if (!ls || !ls.custom) return;
       var id = e.target.id;
       if (id === 'log-name') ls.name = e.target.value;
-      else if (id === 'log-abv') ls.abv = parseFloat(String(e.target.value).replace(',', '.'));
-      else if (id === 'log-ml') ls.sizeMl = parseInt(e.target.value, 10);
-      else if (id === 'log-cat') ls.category = e.target.value;
+      else if (id === 'log-abv') { ls.abv = parseFloat(String(e.target.value).replace(',', '.')); ls.typed.abv = true; }
+      else if (id === 'log-ml') { ls.sizeMl = parseInt(e.target.value, 10); ls.typed.ml = true; }
+      else if (id === 'log-cat') customCategory(e.target.value);
       else return;
       updateLogUI();
     }
@@ -5109,8 +5158,15 @@
       if (!e.target) return;
       if (e.target.id === 'chat-input') chatFieldChanged();
       if (e.target.id === 'song-q' && state.log) songUi(state.log).q = e.target.value;
+      if (e.target.id === 'log-q' && state.log) { state.log.q = e.target.value; updateFind(); }
     });
     document.addEventListener('keydown', function (e) {
+      if (e.target && e.target.id === 'log-q' && e.key === 'Enter' && !e.isComposing) {
+        // Fokus auf den ersten Treffer: Die Tastatur geht zu, die Liste ist ganz zu sehen.
+        e.preventDefault();
+        var hit = $('log-found').hidden ? null : $('log-hits').querySelector('.hit');
+        if (hit) hit.focus({ preventScroll: true }); else e.target.blur();
+      }
       if (e.target && e.target.id === 'song-q' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); songSearch(); }
     });
     var waveDrag = null;

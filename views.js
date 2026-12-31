@@ -37,7 +37,7 @@
 
   function seg(action, dataKey, options, current) {
     return '<div class="seg" role="group"><span class="seg-indicator" aria-hidden="true"></span>' + options.map(function (o) {
-      return '<button type="button" class="' + (o.value === current ? 'on' : '') + '" data-action="' + action + '" data-' + dataKey + '="' + esc(o.value) + '">' + esc(o.label) + '</button>';
+      return '<button type="button" class="' + (o.value === current ? 'on' : '') + '" data-action="' + action + '" data-' + dataKey + '="' + esc(o.value) + '" aria-pressed="' + (o.value === current) + '">' + esc(o.label) + '</button>';
     }).join('') + '</div>';
   }
 
@@ -152,7 +152,6 @@
         '<div class="dots-hero" aria-hidden="true"><canvas id="dots-hero"></canvas></div>' +
         '<h1>Rounds</h1>' +
         '<p class="muted center">Getränke tracken, Rangliste, Karte. Mit deinen Freunden.</p>' +
-        '<div class="lg-feats"><span class="lg-feat">' + icon('trophy') + 'Rangliste</span><span class="lg-feat">' + icon('camera') + 'Fotobeweis</span><span class="lg-feat">' + icon('map') + 'Karte</span></div>' +
         seg('auth-mode', 'mode', [{ value: 'login', label: 'Anmelden' }, { value: 'signup', label: 'Registrieren' }], signup ? 'signup' : 'login') +
         '<form id="auth-form" class="lg-form" data-mode="' + (signup ? 'signup' : 'login') + '" novalidate>' +
           (signup ? '<label>Name<input name="name" type="text" maxlength="24" autocomplete="nickname" placeholder="So sehen dich die anderen"></label>' : '') +
@@ -1225,7 +1224,7 @@
       var canInstall = state.installMode && state.installMode !== 'none';
       return gsheet('Erklärungen',
         '<button type="button" class="btn wide" data-action="tutorial-start">Tutorial abspielen</button>' +
-        '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 2, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
+        '<details class="fold" open><summary>So zählen die Punkte</summary>' + '<p class="tiny muted">Alkoholgehalt geteilt durch 5, pro Standardportion: Wein 0,2 l = 2,4, Vodka 4 cl = 3,5, Radler 0,5 l = 0,1. Bier zählt nach Glasgröße: 0,33 l = 1, 0,5 l = 2 (bei 5 %). Zigarette und Snus geben je 0,1, höchstens 2 Punkte pro Abend. Mit Streak-Bonus zählen schnelle Folgegetränke mehr. Ab Limit gibt es keine Punkte mehr. Der Abend wechselt um 6 Uhr morgens.</p>' + '</details>' +
         '<details class="fold"><summary>Streak-Bonus</summary>' + '<p class="tiny muted">Der Streak-Bonus ist <b>' + (streakOn ? 'an' : 'aus') + '</b>. Je kürzer der Abstand zum vorigen Getränk, desto mehr Punkte: bis 20 Min. ×1,3, bis 45 Min. ×1,2, bis 90 Min. ×1,1, danach ×1,0. Der Aufschlag gilt auf die Punkte des Getränks, schnelle Spirituosen bringen also mehr als Bier. Getränke unter 1 Punkt zählen dafür nicht. Punkte-Limit und Alkohol-Obergrenze gelten weiter.</p>' + '</details>' +
         (canInstall ? '<details class="fold"><summary>Als App installieren</summary>' + installSteps(state.installMode) + '</details>' : '') +
         '<p class="tiny muted center">Trinkt verantwortungsvoll. Im Notfall: 112.</p>' +
@@ -1390,7 +1389,7 @@
           '<button type="button" class="btn small" data-action="song-remove">Entfernen</button>' +
         '</div></div>';
     }
-    return '<button type="button" class="song-add" data-action="song-open">' + icon('note') + '<span>Song dazu</span><small>Optional. Beim Öffnen des Fotos läuft dein Ausschnitt im Loop, 10 bis 30 Sekunden.</small></button>';
+    return '<button type="button" class="song-add" data-action="song-open">' + icon('note') + '<span>Song dazu</span><small>Optional. 10 bis 30 Sekunden.</small></button>';
   }
 
   function logSaveDisabled(ls) {
@@ -1550,75 +1549,119 @@
 
   function moreLabel(ls) {
     var shared = ls.geo && ls.geo.status === 'ok' && ls.geo.share !== false;
-    return 'Mehr' + (ls.custom ? '' : ' · ' + Logic.describeSize(Number(ls.sizeMl))) + (shared ? ' · Standort wird geteilt' : '');
+    return 'Mehr' + (shared ? ' · Standort wird geteilt' : '');
+  }
+
+  /* Was das Blatt zeigt: 'hits' Trefferliste oder Art, 'start' Einstieg, 'form' gewähltes Getränk. */
+  function logMode(ls) {
+    if (String(ls.q || '').trim()) return 'hits';
+    if (ls.step !== 'find') return 'form';
+    return ls.browse ? 'hits' : 'start';
+  }
+
+  var HITS_MAX = 40;
+  function logHitList(ls) {
+    if (String(ls.q || '').trim()) return Logic.searchDrinks(ls.q, HITS_MAX);
+    return Logic.presetsOf(ls.browse || ls.category);
+  }
+
+  function logHitsTitle(ls) {
+    if (!String(ls.q || '').trim()) return currentCategory({ category: ls.browse || ls.category }).label;
+    var n = logHitList(ls).length;
+    return n ? (n === HITS_MAX ? 'Die ersten ' : '') + n + ' Treffer' : 'Kein Treffer';
+  }
+
+  function logHits(ls) {
+    var q = String(ls.q || '').trim().slice(0, 40);
+    return logHitList(ls).map(function (p) {
+      return '<button type="button" class="hit' + (q ? '' : ' slim') + '" data-action="log-preset" data-key="' + p.key + '">' + drinkArt(p.category) +
+        '<span class="hit-t"><b>' + esc(p.name) + '</b>' + (q ? '<small>' + esc(Logic.categoryByKey(p.category).label) + '</small>' : '') + '</span><span class="hit-abv">' + fmt(p.abv) + ' %</span></button>';
+    }).join('') +
+      '<button type="button" class="hit own" data-action="log-custom" data-name="' + esc(q) + '">' + icon('edit') +
+        '<span class="hit-t"><b>' + (q ? 'Selbst eintragen' : 'Eigenes eintragen') + '</b><small>' + (q ? '„' + esc(q) + '“' : 'Name, Alkohol und Menge frei wählen') + '</small></span></button>';
+  }
+
+  function logPicked(ls) {
+    var cat = Logic.categoryByKey(ls.category);
+    return '<button type="button" id="log-picked" data-action="log-change" style="--h:' + (CAT_HUE[cat.key] || 60) + '">' + drinkArt(cat.key) +
+      '<span class="hit-t"><b>' + esc(ls.custom ? 'Eigenes Getränk' : ls.name) + '</b><small>' + (ls.custom ? 'Name, Alkohol und Menge frei' : esc(cat.label) + ' · ' + fmt(ls.abv) + ' %') + '</small></span><span class="hit-abv">Ändern</span></button>';
   }
 
   function logSheetView(ls, ctx) {
-    var cat = currentCategory(ls);
-    var catButtons = '<div class="cats" role="group" aria-label="Art des Getränks">' + Logic.CATEGORIES.map(function (c) {
-      var p0 = Logic.presetsOf(c.key)[0];
-      var meta = Logic.describeSize(c.defaultSize) + (p0 ? ' · ' + fmt(p0.abv) + ' %' : '');
-      return '<button type="button" class="cat' + (!ls.custom && c.key === ls.category ? ' on' : '') + '" style="--h:' + (CAT_HUE[c.key] || 60) + '" data-action="log-category" data-key="' + c.key + '" aria-pressed="' + (!ls.custom && c.key === ls.category ? 'true' : 'false') + '"><span class="cat-art">' + (ILL_KEYS[c.key] ? ill(c.key) : icon(c.key)) + '</span><span class="cat-name">' + esc(c.label) + '</span><span class="cat-meta">' + esc(meta) + '</span></button>';
-    }).join('') + '<button type="button" class="cat' + (ls.custom ? ' on' : '') + '" style="--h:285" data-action="log-custom" aria-pressed="' + (ls.custom ? 'true' : 'false') + '"><span class="cat-art">' + icon('edit') + '</span><span class="cat-name">Eigenes</span><span class="cat-meta">frei wählbar</span></button></div>';
+    var cat = currentCategory(ls), mode = logMode(ls);
+    var off = function (m) { return mode === m ? '' : ' hidden'; };
+    var catButtons = '<div class="label">Arten</div><div class="cats grid" role="group" aria-label="Art des Getränks">' + Logic.CATEGORIES.map(function (c) {
+      return '<button type="button" class="cat" style="--h:' + (CAT_HUE[c.key] || 60) + '" data-action="log-category" data-key="' + c.key + '"><span class="cat-art">' + (ILL_KEYS[c.key] ? ill(c.key) : icon(c.key)) + '</span><span class="cat-name">' + esc(c.label) + '</span></button>';
+    }).join('') + '<button type="button" class="cat own" style="--h:285" data-action="log-custom"><span class="cat-art">' + icon('edit') + '</span><span class="cat-name">Eigenes eintragen</span></button></div>';
 
     var recent = (ctx.recent || []).slice(0, Logic.RECENT_SHOWN);
     var quick = recent.length
-      ? '<div class="label">Zuletzt getrunken</div><div class="chips">' + recent.map(function (d, i) {
-          return '<button type="button" class="chip" data-action="log-recent" data-i="' + i + '">' + esc(Logic.drinkLabel(d)) + '<small>' + fmt(d.abv) + ' %</small></button>';
+      ? '<div class="label">Zuletzt getrunken</div><div class="chips recent">' + recent.map(function (d, i) {
+          return '<button type="button" class="chip" data-action="log-recent" data-i="' + i + '"><span>' + esc(d.name) + '</span><small>' + esc(Logic.describeSize(d.volume_ml)) + ' · ' + fmt(d.abv) + ' %</small></button>';
         }).join('') + '</div>'
       : '';
 
     var shots = '<div class="label">Shots</div><div class="chips">' + [['vodka', 'Vodka'], ['whiskey', 'Whiskey'], ['mexikaner', 'Mexikaner']].map(function (s) {
-      return '<button type="button" class="chip' + (ls.presetKey === s[0] ? ' on' : '') + '" data-action="log-shot" data-key="' + s[0] + '">' + s[1] + '<small>4 cl</small></button>';
+      return '<button type="button" class="chip" data-action="log-shot" data-key="' + s[0] + '">' + s[1] + '<small>4 cl</small></button>';
     }).join('') + '</div>';
 
     var body;
     if (ls.custom) {
       body = '<div class="custom">' +
-        '<label>Name<input id="log-name" type="text" maxlength="40" value="' + esc(ls.name) + '" placeholder="z. B. Hugo"></label>' +
         '<div class="grid2">' +
+          '<label>Name<input id="log-name" type="text" maxlength="40" value="' + esc(ls.name) + '" placeholder="z. B. Hugo"></label>' +
+          '<label>Art<select id="log-cat">' + Logic.CATEGORIES.map(function (c) {
+            return '<option value="' + c.key + '"' + (c.key === ls.category ? ' selected' : '') + '>' + esc(c.label) + '</option>';
+          }).join('') + '</select></label>' +
           '<label>Alkohol in %<input id="log-abv" type="text" inputmode="decimal" value="' + esc(fmt(ls.abv)) + '"></label>' +
           '<label>Menge in ml<input id="log-ml" type="text" inputmode="numeric" value="' + esc(ls.sizeMl) + '"></label>' +
         '</div>' +
-        '<label>Art<select id="log-cat">' + Logic.CATEGORIES.map(function (c) {
-          return '<option value="' + c.key + '"' + (c.key === ls.category ? ' selected' : '') + '>' + esc(c.label) + ' (Bezug ' + esc(Logic.describeSize(c.refMl)) + ')</option>';
-        }).join('') + '</select></label>' +
-        '<p class="tiny muted art-hint">Spirituose nur pur, 2 bis 10 cl. Mischgetränke wie Vodka-Sprite oder Gin Tonic als Cocktail eintragen.</p>' +
+        '<p class="tiny muted art-hint" id="log-art-hint"' + (ls.category === 'spirituose' ? '' : ' hidden') + '>Spirituose nur pur, 2 bis 10 cl. Mischgetränke wie Vodka-Sprite oder Gin Tonic als Cocktail eintragen.</p>' +
       '</div>';
     } else {
-      var biggest = Math.max.apply(null, cat.sizes);
-      body = '<div class="chips">' + Logic.presetsOf(cat.key).map(function (p) {
-        return '<button type="button" class="chip pre' + (p.key === ls.presetKey ? ' on' : '') + '" data-action="log-preset" data-key="' + p.key + '"><b>' + esc(p.name) + '</b><span class="pre-abv" aria-hidden="true"><i style="--w:' + Math.min(1, Math.sqrt(p.abv / 45)).toFixed(2) + '"></i></span><small>' + fmt(p.abv) + ' %</small></button>';
-      }).join('') + '</div>' +
-      '<div class="label">Größe</div>' +
-      '<div class="chips">' + cat.sizes.map(function (ml) {
-        return '<button type="button" class="chip size' + (ml === Number(ls.sizeMl) ? ' on' : '') + '" data-action="log-size" data-ml="' + ml + '"><span class="gauge" aria-hidden="true"><i style="--f:' + (ml / biggest).toFixed(2) + '"></i></span>' + esc(Logic.describeSize(ml)) + '</button>';
+      var sizes = Logic.sizesOf(cat, Logic.presetByKey(ls.presetKey));
+      var biggest = Math.max.apply(null, sizes);
+      body = '<div class="chips sizes" role="group" aria-label="Menge">' + sizes.map(function (ml) {
+        var on = ml === Number(ls.sizeMl);
+        return '<button type="button" class="chip size' + (on ? ' on' : '') + '" data-action="log-size" data-ml="' + ml + '" aria-pressed="' + on + '"><span class="gauge" aria-hidden="true"><i style="--f:' + (ml / biggest).toFixed(2) + '"></i></span>' + esc(Logic.describeSize(ml)) + '</button>';
       }).join('') + '</div>';
     }
 
     var ask = ls.geo && ls.geo.status === 'ask';
     var geoBox = '<div class="geo" id="log-geo">' + geoLine(ls.geo) + '</div>';
 
+    /* Alle drei Teile stehen immer im Blatt, nur einer ist sichtbar. So bleibt das Suchfeld beim Tippen unberührt. */
     return '' +
-      '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
+      '<div class="sheet-card log-card" id="log-card" data-mode="' + mode + '" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
         '<header class="sheet-head"><h2>Getränk loggen</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+        '<div class="song-search log-search">' + icon('search', 'ss-ic') + '<input id="log-q" type="search" enterkeyhint="search" maxlength="40" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Getränk suchen" aria-label="Getränk suchen" aria-controls="log-hits" value="' + esc(ls.q || '') + '"></div>' +
         '<div class="sheet-body">' +
-          modeChips('drink', ctx.noCounters) +
-          quick +
-          shots +
-          catButtons +
-          (ls.custom ? body : '') +
-          '<div id="log-preview">' + logPreview(ls, ctx) + '</div>' +
-          '<div id="log-photo">' + logPhoto(ls) + '</div>' +
-          '<div id="log-song">' + logSong(ls) + '</div>' +
-          (ask ? geoBox : '') +
-          '<details class="fold more" id="log-more"' + (ls.moreOpen ? ' open' : '') + '><summary id="log-more-sum">' + esc(moreLabel(ls)) + '</summary>' +
-            (ls.custom ? '' : body) +
-            (ask ? '' : geoBox) +
-          '</details>' +
-          '<p class="msg" id="log-msg" role="alert"></p>' +
+          '<div class="log-part" id="log-start"' + off('start') + '>' +
+            modeChips('drink', ctx.noCounters) +
+            quick +
+            shots +
+            catButtons +
+          '</div>' +
+          '<div class="log-part" id="log-found"' + off('hits') + '>' +
+            '<div class="hits-top"><span class="label" id="log-hits-n" role="status">' + esc(logHitsTitle(ls)) + '</span><button type="button" class="linkbtn" id="log-all" data-action="log-all">Alle Arten</button></div>' +
+            '<div class="hits" id="log-hits">' + logHits(ls) + '</div>' +
+          '</div>' +
+          '<div class="log-part" id="log-form"' + off('form') + '>' +
+            logPicked(ls) +
+            body +
+            '<div id="log-preview" aria-live="polite">' + logPreview(ls, ctx) + '</div>' +
+            '<div id="log-photo">' + logPhoto(ls) + '</div>' +
+            '<div id="log-song">' + logSong(ls) + '</div>' +
+            '<details class="fold more" id="log-more"' + (ls.moreOpen ? ' open' : '') + '><summary id="log-more-sum">' + esc(moreLabel(ls)) + '</summary>' +
+              (ls.custom ? '' : '<button type="button" class="btn" data-action="log-custom" data-name="' + esc(ls.name) + '">Menge oder Alkohol selbst eingeben</button>') +
+              '<div id="log-geo-home">' + (ask ? '' : geoBox) + '</div>' +
+            '</details>' +
+          '</div>' +
         '</div>' +
-        '<footer class="sheet-foot"><button id="log-save" class="btn primary wide" data-action="save-drink"' + (logSaveDisabled(ls) ? ' disabled' : '') + '>' + (ls.saving ? 'Speichere…' : 'Speichern') + '</button></footer>' +
+        '<footer class="sheet-foot" id="log-foot"' + off('form') + '>' +
+          '<div id="log-ask">' + (ask ? geoBox : '') + '</div>' +
+          '<p class="msg" id="log-msg" role="alert"></p>' +
+          '<button id="log-save" class="btn primary wide" data-action="save-drink"' + (logSaveDisabled(ls) ? ' disabled' : '') + '>' + (ls.saving ? 'Speichere…' : 'Speichern') + '</button></footer>' +
       '</div>';
   }
 
@@ -1746,6 +1789,9 @@
     adminView: adminView,
     personSheetView: personSheetView,
     logSheetView: logSheetView,
+    logMode: logMode,
+    logHits: logHits,
+    logHitsTitle: logHitsTitle,
     logSong: logSong,
     songResults: songResults,
     chatSheetView: chatSheetView,
@@ -1759,6 +1805,7 @@
     consentView: consentView,
     consentProg: consentProg,
     logPreview: logPreview,
+    logPicked: logPicked,
     logPhoto: logPhoto,
     geoLine: geoLine,
     logSaveDisabled: logSaveDisabled

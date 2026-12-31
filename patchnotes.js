@@ -2,6 +2,12 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 83, date: '31. Dezember', title: 'Getränk suchen statt scrollen', items: [
+      'Unter dem Plus steht jetzt oben ein Suchfeld mit über 700 Getränken. Kleine Tippfehler sind kein Problem, und es geht auch ohne Netz.',
+      'Getränk, Menge, Punkte, Foto und Speichern stehen auf einen Blick beieinander.',
+      'Viele Getränke starten jetzt mit einer passenden Menge, zum Beispiel Kölsch mit 0,2 l.',
+      'Shots zählen neu: 4 cl mit 40 % geben 3,5 Punkte statt 2, schwächere anteilig weniger. Gespeicherte Getränke bleiben, wie sie sind.',
+      'Die Anmeldung ist kompakter, passt auch auf kleine Handys und zeigt, ob Anmelden oder Registrieren gewählt ist.'] },
     { v: 82, date: '31. Dezember', title: 'Rückblick für die Gruppe', items: [
       'Euer Monat zum Durchtippen: gemeinsame Abende, Lieblingsgetränk und stärkster Abend.',
       'Zu finden über der Rangliste, vom letzten Tag des Monats bis zum 7. des nächsten.'] },
