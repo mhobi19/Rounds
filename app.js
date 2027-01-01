@@ -21,7 +21,7 @@
     loadedGroup: null, loadedAt: null, stale: false,
     today: { points: 0, grams: 0, count: 0 },
     tab: 'rank', period: 'heute', mapPeriod: 'woche', ranks: {}, credit: null, creditErr: null, creditBusy: false,
-    now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
+    now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, gsheet: null,
     pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
     feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0,
     person: null, pushHelp: false, platform: 'ios'
@@ -3046,7 +3046,7 @@
     var orig = document.createElement('canvas');
     orig.width = source.width; orig.height = source.height;
     orig.getContext('2d').drawImage(source, 0, 0);
-    var full = await new Promise(function (ok, no) { orig.toBlob(function (b) { b ? ok(b) : no(new Error('Bild konnte nicht gelesen werden.')); }, 'image/jpeg', 0.85); });
+    var full = await canvasBlob(orig, 'Bild konnte nicht gelesen werden.', 'image/jpeg', 0.85);
     var path = g.id + '/' + state.uid + '/group-' + Date.now() + '.jpg';
     var files = [[path, banner], [imageVariant(path, 'top'), top], [imageVariant(path, 'orig'), full]];
     for (var i = 0; i < files.length; i++) {
@@ -3690,7 +3690,7 @@
     $('camera').classList.remove('selfie');
   }
 
-  function stamp(ctx, w, h) {
+  function stamp(ctx, h) {
     var d = new Date();
     var txt = pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
     var fs = Math.max(16, Math.round(h * 0.04));
@@ -3703,6 +3703,12 @@
     ctx.fillText(txt, fs * 0.6, h - fs * 0.5);
   }
 
+  function canvasBlob(c, failText, type, quality) {
+    return new Promise(function (resolve, reject) {
+      c.toBlob(function (b) { b ? resolve(b) : reject(new Error(failText)); }, type, quality);
+    });
+  }
+
   function drawToBlob(src, w, h) {
     var max = 1280;
     var scale = Math.min(1, max / Math.max(w, h));
@@ -3711,10 +3717,8 @@
     c.width = cw; c.height = ch;
     var ctx = c.getContext('2d');
     ctx.drawImage(src, 0, 0, cw, ch);
-    stamp(ctx, cw, ch);
-    return new Promise(function (resolve, reject) {
-      c.toBlob(function (b) { b ? resolve(b) : reject(new Error('Foto konnte nicht erstellt werden.')); }, 'image/jpeg', 0.72);
-    });
+    stamp(ctx, ch);
+    return canvasBlob(c, 'Foto konnte nicht erstellt werden.', 'image/jpeg', 0.72);
   }
 
   function capture() {
@@ -3766,19 +3770,7 @@
     var c = document.createElement('canvas');
     c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(src, 0, 0, cw, ch);
-    return new Promise(function (resolve, reject) {
-      c.toBlob(function (b) { b ? resolve(b) : reject(new Error('Foto konnte nicht erstellt werden.')); }, 'image/jpeg', 0.8);
-    });
-  }
-
-  function roundRectPath(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+    return canvasBlob(c, 'Foto konnte nicht erstellt werden.', 'image/jpeg', 0.8);
   }
 
   async function composeDouble(drinkBlob, selfieBlob) {
@@ -3799,22 +3791,20 @@
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,.45)';
     ctx.shadowBlur = Math.round(m * 0.8);
-    roundRectPath(ctx, m, m, iw, ih, r);
+    roundRect(ctx, m, m, iw, ih, r);
     ctx.fillStyle = '#000';
     ctx.fill();
     ctx.restore();
     ctx.save();
-    roundRectPath(ctx, m, m, iw, ih, r);
+    roundRect(ctx, m, m, iw, ih, r);
     ctx.clip();
     ctx.drawImage(b.src, sx, sy, sw, sh, m, m, iw, ih);
     ctx.restore();
-    roundRectPath(ctx, m, m, iw, ih, r);
+    roundRect(ctx, m, m, iw, ih, r);
     ctx.lineWidth = Math.max(3, Math.round(ih * 0.025));
     ctx.strokeStyle = 'rgba(255,255,255,.92)';
     ctx.stroke();
-    return new Promise(function (resolve, reject) {
-      c.toBlob(function (out) { out ? resolve(out) : reject(new Error('Foto konnte nicht erstellt werden.')); }, 'image/jpeg', 0.72);
-    });
+    return canvasBlob(c, 'Foto konnte nicht erstellt werden.', 'image/jpeg', 0.72);
   }
 
   async function handleFile(file) {
@@ -4061,8 +4051,7 @@
     ctx.fillStyle = 'rgba(255,255,255,.85)';
     ctx.font = '600 38px ' + FONT;
     var dp = info.day.split('-');
-    var months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-    ctx.fillText(Number(dp[2]) + '. ' + months[Number(dp[1]) - 1], 1000, 146);
+    ctx.fillText(Number(dp[2]) + '. ' + Logic.MONTH_NAMES[Number(dp[1]) - 1], 1000, 146);
 
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255,255,255,.82)';
@@ -4124,9 +4113,7 @@
     ctx.fillStyle = 'rgba(255,255,255,.6)';
     ctx.font = '500 30px ' + FONT;
     ctx.fillText(location.host + location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, ''), W / 2, 1313);
-    return new Promise(function (resolve, reject) {
-      cv.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Bild konnte nicht erzeugt werden')); }, 'image/png');
-    });
+    return canvasBlob(cv, 'Bild konnte nicht erzeugt werden', 'image/png');
   }
 
   async function openAbend() {
@@ -4434,9 +4421,7 @@
     ctx.fillText(fitText(ctx, 'mit ' + wr.group, 900), W / 2, 1810);
     ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = '500 30px ' + FONT;
     ctx.fillText(location.host + location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, ''), W / 2, 1860);
-    return new Promise(function (resolve, reject) {
-      cv.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Bild konnte nicht erzeugt werden')); }, 'image/png');
-    });
+    return canvasBlob(cv, 'Bild konnte nicht erzeugt werden', 'image/png');
   }
 
   async function loadCrewWrapped(wr, gid, win) {
@@ -5315,7 +5300,6 @@
         if (rn.error) { logError('rename_group', rn.error); setMsg('rename-msg', humanError(rn.error)); return; }
         await loadGroups();
         renderGroupSelect();
-        state.renameOpen = false;
         render(false);
         toast('Gruppenname geändert.', 'good');
         return;
@@ -5348,9 +5332,6 @@
   /* ---------- Ereignisse ---------- */
   function bindEvents() {
     document.addEventListener('toggle', function (e) {
-      if (e.target && e.target.id === 'admin-fold') state.adminOpen = e.target.open;
-      if (e.target && e.target.id === 'manage-fold') state.manageOpen = e.target.open;
-      if (e.target && e.target.id === 'rename-fold') state.renameOpen = e.target.open;
       if (e.target && e.target.id === 'push-help') state.pushHelp = e.target.open;
     }, true);
     document.addEventListener('click', function (e) {
@@ -5379,7 +5360,7 @@
       if (!state.wr || (e.target.closest && e.target.closest('button,a'))) return;
       wrLoop.held = true; wrLoop.downAt = performance.now(); wrLoop.downX = e.clientX;
     });
-    function wrRelease(e, cancelled) {
+    function wrRelease(cancelled) {
       var wasHeld = wrLoop.held;
       wrLoop.held = false;
       if (!wasHeld || cancelled || !state.wr) return;
@@ -5387,9 +5368,9 @@
       var w = wrEl.getBoundingClientRect().width || window.innerWidth;
       wrGo((state.wr.i || 0) + (wrLoop.downX < w / 3 ? -1 : 1));
     }
-    wrEl.addEventListener('pointerup', function (e) { wrRelease(e, false); });
-    wrEl.addEventListener('pointercancel', function (e) { wrRelease(e, true); });
-    wrEl.addEventListener('pointerleave', function (e) { wrRelease(e, true); });
+    wrEl.addEventListener('pointerup', function () { wrRelease(false); });
+    wrEl.addEventListener('pointercancel', function () { wrRelease(true); });
+    wrEl.addEventListener('pointerleave', function () { wrRelease(true); });
     document.addEventListener('keydown', function (e) {
       if (!state.wr) return;
       if (e.key === 'Escape') { closeWrapped(); }

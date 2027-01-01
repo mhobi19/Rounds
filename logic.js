@@ -12,8 +12,6 @@
   var POINT_DIVISOR = 5;
   var ALCOHOL_DENSITY = 0.789;
   var PARTY_DAY_CUTOFF_HOUR = 6;
-  var DEFAULT_LIMIT_POINTS = 15;
-  var DEFAULT_LIMIT_GRAMS = 100;
   var DELETE_WINDOW_MIN = 60;
 
   var CATEGORIES = [
@@ -260,7 +258,7 @@
     var cur = String(today).slice(0, 7), prev = prevMonthKey(cur);
     function pickMonth(k) {
       var m = months[k];
-      return { evenings: m ? Object.keys(m.days).length : 0, drinks: m ? m.drinks : 0, points: m ? Math.round(m.points * 10) / 10 : 0 };
+      return { evenings: m ? Object.keys(m.days).length : 0, drinks: m ? m.drinks : 0, points: m ? round1(m.points) : 0 };
     }
     var evenings = Object.keys(days).length, next = null, last = 0;
     for (var i = 0; i < MARKS.length; i++) {
@@ -373,7 +371,6 @@
   ];
   var TIER_NAMES = ['Winkel', 'Winkel mit Balken', 'Sterne', 'Gold mit Kranz'];
   var TIER_ROMAN = ['I', 'II', 'III', 'IV'];
-  var MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
   function rankInfo(id) {
     for (var i = 0; i < RANKS.length; i++) if (RANKS[i].id === id) return RANKS[i];
@@ -396,7 +393,7 @@
     var ref = String(a.ref || '');
     if (a.kind === 'monat_sieg') {
       var mi = parseInt(ref.slice(5, 7), 10) - 1;
-      return 'Monatswertung ' + (MONTHS_DE[mi] || '') + ' ' + ref.slice(0, 4);
+      return 'Monatswertung ' + (MONTH_NAMES[mi] || '') + ' ' + ref.slice(0, 4);
     }
     var day = ref.slice(8, 10) + '.' + ref.slice(5, 7) + '.';
     return (a.kind === 'abend_sieg' ? 'Abendsieg ' : 'Punkte am Abend ') + day;
@@ -451,6 +448,10 @@
     return flagCount >= flagThreshold(memberCount);
   }
 
+  function undisputed(drinks, memberCount) {
+    return (drinks || []).filter(function (d) { return !isDisputed((d.drink_flags || []).length, memberCount || 1); });
+  }
+
   function usageToday(drinks, userId, day) {
     var points = 0, grams = 0, count = 0;
     (drinks || []).forEach(function (d) {
@@ -460,7 +461,7 @@
         count++;
       }
     });
-    return { points: Math.round(points * 10) / 10, grams: Math.round(grams * 10) / 10, count: count };
+    return { points: round1(points), grams: round1(grams), count: count };
   }
 
   function validateDrink(d) {
@@ -483,7 +484,6 @@
   var SONG_LEN_MIN = 10;
   var SONG_LEN_MAX = 30;
   var SONG_TOTAL = 30;
-  var SONG_MAX_START = SONG_TOTAL - SONG_LEN_MIN;
   var SONG_AUDIO_RE = /^https:\/\/(audio-ssl\.itunes\.apple\.com|audio\.itunes\.apple\.com|[a-z0-9-]+\.mzstatic\.com)\/[^\s<>"']+$/;
   var SONG_ART_RE = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[^\s<>"']+$/;
 
@@ -662,8 +662,7 @@
     if (day === dayShift(today, -1)) return 'Gestern';
     var p = String(day).split('-');
     var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
-    var names = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-    return names[d.getUTCDay()] + ', ' + pad(Number(p[2])) + '.' + pad(Number(p[1])) + '.';
+    return WEEKDAY_NAMES[d.getUTCDay()] + ', ' + pad(Number(p[2])) + '.' + pad(Number(p[1])) + '.';
   }
 
   function dayLabelShort(day, today) {
@@ -679,9 +678,7 @@
 
   /* Abend-Galerie: nur Getränke mit Foto, angezweifelte fehlen. */
   function galleryVisible(drinks, memberCount) {
-    return (drinks || []).filter(function (d) {
-      return d.photo_path && !isDisputed((d.drink_flags || []).length, memberCount || 1);
-    });
+    return undisputed(drinks, memberCount).filter(function (d) { return d.photo_path; });
   }
 
   function galleryDays(drinks, memberCount) {
@@ -840,7 +837,7 @@
 
   function computeBadges(drinks, uid, memberCount, now) {
     var today = partyDay(now || new Date());
-    var valid = (drinks || []).filter(function (d) { return !isDisputed((d.drink_flags || []).length, memberCount || 1); });
+    var valid = undisputed(drinks, memberCount);
     var mine = valid.filter(function (d) { return d.user_id === uid; });
     var points = 0, cats = {}, days = {}, owl = false, spots = [];
     mine.forEach(function (d) {
@@ -947,7 +944,7 @@
       total[r.kind]++;
       if (r.party_day === day) { today[r.kind]++; pts += Number(r.points) || 0; }
     });
-    return { today: today, total: total, pointsToday: Math.round(pts * 10) / 10 };
+    return { today: today, total: total, pointsToday: round1(pts) };
   }
 
 
@@ -1041,7 +1038,7 @@
 
   /* Eigene Getränke eines Monats (ohne angezweifelte) zu Zahlen für die Karten. */
   function computeWrapped(drinks, memberCount) {
-    var valid = (drinks || []).filter(function (d) { return !isDisputed((d.drink_flags || []).length, memberCount || 1); });
+    var valid = undisputed(drinks, memberCount);
     var nights = {}, names = {}, cats = {}, hours = {}, wdays = {}, perNight = {};
     var points = 0, streakCount = 0;
     valid.forEach(function (d) {
@@ -1165,9 +1162,7 @@
   function computeStats(drinks, uid, period, now, memberCount) {
     var from = periodStart(period, now);
     var today = partyDay(now);
-    var valid = (drinks || []).filter(function (d) {
-      return !isDisputed((d.drink_flags || []).length, memberCount || 1);
-    });
+    var valid = undisputed(drinks, memberCount);
     var inPeriod = valid.filter(function (d) { return !from || d.party_day >= from; });
 
     function summarize(list) {
@@ -1225,12 +1220,6 @@
   }
 
   return {
-    POINT_DIVISOR: POINT_DIVISOR,
-    ALCOHOL_DENSITY: ALCOHOL_DENSITY,
-    PARTY_DAY_CUTOFF_HOUR: PARTY_DAY_CUTOFF_HOUR,
-    DEFAULT_LIMIT_POINTS: DEFAULT_LIMIT_POINTS,
-    DEFAULT_LIMIT_GRAMS: DEFAULT_LIMIT_GRAMS,
-    DELETE_WINDOW_MIN: DELETE_WINDOW_MIN,
     CATEGORIES: CATEGORIES,
     PRESETS: PRESETS,
     categoryByKey: categoryByKey,
@@ -1239,7 +1228,6 @@
     sizesOf: sizesOf,
     searchDrinks: searchDrinks,
     pointsRaw: pointsRaw,
-    bierTenths: bierTenths,
     COUNTER_KINDS: COUNTER_KINDS,
     COUNTER_DAY_CAP: COUNTER_DAY_CAP,
     counterDef: counterDef,
@@ -1258,16 +1246,13 @@
     rememberDrink: rememberDrink,
     sanitizeRecent: sanitizeRecent,
     logFromRecent: logFromRecent,
-    dayShift: dayShift,
     computeStats: computeStats,
     maxVolumeMl: maxVolumeMl,
     SONG_CLIP_S: SONG_CLIP_S,
     SONG_LEN_MIN: SONG_LEN_MIN,
     SONG_LEN_MAX: SONG_LEN_MAX,
     SONG_TOTAL: SONG_TOTAL,
-    clampSongLen: clampSongLen,
     songClip: songClip,
-    SONG_MAX_START: SONG_MAX_START,
     isSongUrl: isSongUrl,
     isSongArt: isSongArt,
     clampSongStart: clampSongStart,
@@ -1277,9 +1262,6 @@
     songArg: songArg,
     songLabel: songLabel,
     songTime: songTime,
-    volumeTooBigMessage: volumeTooBigMessage,
-    STREAK_MIN_POINTS: STREAK_MIN_POINTS,
-    STREAK_WINDOW_S: STREAK_WINDOW_S,
     streakTenths: streakTenths,
     moodStage: moodStage, promille: promille, validBody: validBody, boosted: boosted, boxOdds: boxOdds,
     streakApply: streakApply,
@@ -1301,7 +1283,6 @@
     fileSlug: fileSlug,
     installMode: installMode,
     isIos: isIos,
-    BADGE_DEFS: BADGE_DEFS,
     alcoholGrams: alcoholGrams,
     awardPoints: awardPoints,
     partyDay: partyDay,
@@ -1322,7 +1303,6 @@
     drinkLabel: drinkLabel,
     timeAgo: timeAgo,
     rankRows: rankRows,
-    flagThreshold: flagThreshold,
     isDisputed: isDisputed,
     usageToday: usageToday,
     packStand: packStand, parseStand: parseStand, standBoard: standBoard, standLabel: standLabel, standDay: standDay,

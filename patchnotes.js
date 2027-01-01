@@ -2,6 +2,8 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 86, date: '1. Januar', title: 'Aufgeräumt', items: [
+      'Aufräumarbeiten im Hintergrund. Für dich ändert sich nichts.'] },
     { v: 85, date: '1. Januar', title: 'Rangliste bleibt stehen', items: [
       'Beim Wechsel zwischen Heute, Woche, Monat und Gesamt springt die Seite nicht mehr nach oben.',
       'Der Knopf „Nach oben“ sitzt jetzt in der Kopfleiste und verdeckt nichts mehr.'] },

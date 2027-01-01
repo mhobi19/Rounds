@@ -284,8 +284,6 @@
     return '<canvas class="dbar" data-noswipe data-v="' + v.toFixed(3) + '"' + (gold ? ' data-hl="gold"' : '') + ' aria-hidden="true"></canvas>';
   }
 
-  var RANK_MODES = [{ value: 'board', label: 'Rangliste' }, { value: 'stats', label: 'Statistik' }];
-
   function shopCard(state) {
     var c = state.credit && state.creditUid === state.uid ? state.credit : null;
     var mine = state.ranks ? Logic.rankInfo(state.ranks[state.uid]) : null;
@@ -406,7 +404,7 @@
     var ms = sortedMembers(state);
     return '<div class="gban" style="--c:' + Logic.colorFor(g.id) + '">' + (groupImage(state) || '<span class="gban-init" aria-hidden="true">' + esc(Logic.initial(g.name)) + '</span>') +
       '<div class="gban-t"><h2><button type="button" class="gban-menu" data-action="group-menu" aria-label="' + esc(g.name) + ', Gruppe wechseln"><span>' + esc(g.name) + '</span>' + icon('chevron') + '</button></h2><div class="gban-m"><span class="avs">' + ms.slice(0, 5).map(function (m) {
-        return '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>';
+        return avatar(m.user_id, memberName(m));
       }).join('') + '</span>' + (ms.length ? '<span>' + ms.length + (ms.length === 1 ? ' Mitglied' : ' Mitglieder') + '</span>' : '') + '</div></div></div>';
   }
 
@@ -619,9 +617,9 @@
   }
 
   /* ---------- Offline-Warteschlange ---------- */
+  var SKEL_ROWS = '<div class="sk-row"><i class="sk sk-dot"></i><span><i class="sk sk-a"></i><i class="sk sk-b"></i></span></div>'.repeat(3);
   function skeletonView(tab) {
-    var row = '<div class="sk-row"><i class="sk sk-dot"></i><span><i class="sk sk-a"></i><i class="sk sk-b"></i></span></div>';
-    var body = tab === 'feed' ? '<i class="sk sk-photo"></i><i class="sk sk-photo"></i>' : '<i class="sk sk-hero"></i>' + row + row + row;
+    var body = tab === 'feed' ? '<i class="sk sk-photo"></i><i class="sk sk-photo"></i>' : '<i class="sk sk-hero"></i>' + SKEL_ROWS;
     return '<div class="skel" role="status" aria-label="Lädt">' + body + '</div>';
   }
 
@@ -675,7 +673,7 @@
     }
     return '<article class="post' + (disputed ? ' disputed' : '') + '">' +
       '<div class="pc-head">' +
-        '<button type="button" class="shot-by" data-action="person" data-user="' + esc(d.user_id) + '" aria-label="' + esc('Getränke von ' + name + ' ansehen') + '"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
+        '<button type="button" class="shot-by" data-action="person" data-user="' + esc(d.user_id) + '" aria-label="' + esc('Getränke von ' + name + ' ansehen') + '">' + avatar(d.user_id, name) +
           '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat === null ? ' · ohne Ort' : '') + '</small></span></button>' +
         '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
       '</div>' +
@@ -819,12 +817,15 @@
     });
   }
 
+  function avatar(uid, name) {
+    return '<span class="av sm" style="--c:' + Logic.colorFor(uid) + '">' + esc(Logic.initial(name)) + '</span>';
+  }
   function memberName(m) { return m.profiles ? m.profiles.display_name : '?'; }
 
   function memberListHtml(state, members, isAdmin) {
     return '<div class="mcard"><ul class="members">' + members.map(function (m) {
       var n = memberName(m);
-      return '<li><button type="button" class="m-open" data-action="person" data-user="' + esc(m.user_id) + '"><span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(n)) + '</span>' +
+      return '<li><button type="button" class="m-open" data-action="person" data-user="' + esc(m.user_id) + '">' + avatar(m.user_id, n) +
         '<span class="m-name">' + esc(n) + (m.user_id === state.uid ? ' <em>du</em>' : '') + '</span></button>' +
         (m.role === 'admin' ? '<span class="badge admin">' + icon('b-sieger') + 'Admin</span>' : '') +
         (isAdmin && m.user_id !== state.uid ? '<button class="icon-btn" data-action="kick" data-user="' + esc(m.user_id) + '" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' entfernen">' + icon('x') + '</button>' : '') + '</li>';
@@ -869,7 +870,7 @@
 
     var mrow = '<button type="button" class="mrow" data-action="gsheet" data-kind="members" aria-label="Mitglieder anzeigen">' +
       '<span class="avs">' + members.slice(0, 5).map(function (m) {
-        return '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>';
+        return avatar(m.user_id, memberName(m));
       }).join('') + (members.length > 5 ? '<span class="av sm more">+' + (members.length - 5) + '</span>' : '') + '</span>' +
       '<span class="grow-t"><b>' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + '</b><small>' + esc(names) + '</small></span>' + icon('chevron') + '</button>';
 
@@ -954,8 +955,7 @@
       return sheetShell(p.name, head, body + '<p class="msg" role="alert">' + esc(p.error) + '</p><button type="button" class="btn wide" data-action="person-reload">Erneut laden</button>');
     }
     if (!p.drinks) {
-      var sk = '<div class="sk-row"><i class="sk sk-dot"></i><span><i class="sk sk-a"></i><i class="sk sk-b"></i></span></div>';
-      return sheetShell(p.name, head, body + '<div class="skel" role="status" aria-label="Lädt">' + sk + sk + sk + '</div>');
+      return sheetShell(p.name, head, body + '<div class="skel" role="status" aria-label="Lädt">' + SKEL_ROWS + '</div>');
     }
     var counted = p.drinks.filter(function (d) { return !Logic.isDisputed((d.drink_flags || []).length, members); });
     var grams = counted.reduce(function (s, d) { return s + (Number(d.alcohol_g) || 0); }, 0);
@@ -999,10 +999,9 @@
     return sheetShell(p.name, head, body);
   }
 
-  var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
   function longDay(d) {
     var p = String(d || '').split('-');
-    return p.length === 3 ? Number(p[2]) + '. ' + MONTHS[Number(p[1]) - 1] + ' ' + p[0] : '–';
+    return p.length === 3 ? Number(p[2]) + '. ' + Logic.MONTH_NAMES[Number(p[1]) - 1] + ' ' + p[0] : '–';
   }
   function abende(n) { return n + (n === 1 ? ' Abend' : ' Abende'); }
 
@@ -1045,7 +1044,7 @@
     var chips = sortedMembers(state).map(function (m) {
       var on = w.ids.indexOf(m.user_id) !== -1;
       return '<button type="button" class="wchip" data-action="wheel-toggle" data-id="' + esc(m.user_id) + '" aria-pressed="' + on + '">' +
-        '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(memberName(m))) + '</span>' + esc(memberName(m)) + '</button>';
+        avatar(m.user_id, memberName(m)) + esc(memberName(m)) + '</button>';
     }).join('');
     var body = '<p class="tiny muted">Wer ist dabei? Namen antippen schaltet sie ein oder aus.</p><div class="wchips">' + chips + '</div>';
     if (items.length < 2) return gsheet('Glücksrad', body + '<p class="empty">Mindestens zwei Namen einschalten.</p>');
@@ -1740,7 +1739,7 @@
         if (dd !== lastDay) { out += '<div class="chat-day"><span>' + esc(dd) + '</span></div>'; lastDay = dd; }
         var ch = (cv.cheers || []).filter(function (x) { return x.drink_id === d.id; });
         var my = ch.some(function (x) { return x.user_id === cv.uid; });
-        out += '<div class="cev"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(who)) + '</span>' +
+        out += '<div class="cev">' + avatar(d.user_id, who) +
           '<span class="cev-t"><b>' + esc(who) + '</b>: ' + (it.n > 1 ? it.n + ' Getränke, zuletzt ' : '') + esc(d.name) + '<small>' + esc(Logic.clock(d.created_at)) + ' Uhr</small></span>' +
           '<button type="button" class="cev-p" data-action="chat-cheer" data-id="' + esc(d.id) + '" aria-pressed="' + my + '">Prost' + (ch.length ? ' ' + ch.length : '') + '</button></div>';
         prev = null;
@@ -1759,7 +1758,7 @@
       var canDel = mine || cv.admin;
       var cls = 'cm ' + (mine ? 'me' : 'ot') + (cont ? ' cont' : '') + (m.status ? ' ' + m.status : '');
       var lead = '';
-      if (!mine) lead = cont ? '<span class="av-sp"></span>' : '<span class="av sm" style="--c:' + Logic.colorFor(m.user_id) + '">' + esc(Logic.initial(name)) + '</span>';
+      if (!mine) lead = cont ? '<span class="av-sp"></span>' : avatar(m.user_id, name);
       var meta = '';
       if (m.status === 'sending') meta = '<span class="cm-meta">Wird gesendet…</span>';
       else if (m.status === 'failed') meta = '<span class="cm-meta">' + esc(m.err || 'Nicht gesendet.') + '</span>';
@@ -1795,25 +1794,19 @@
 
   return {
     icon: icon,
-    ill: ill,
     rankSvg: rankSvg,
     wheelItems: wheelItems,
     wheelResult: wheelResult,
-    emptyBlock: emptyBlock,
     authView: authView,
     noGroupView: noGroupView,
     rankView: rankView,
-    statsView: statsView,
-    badgesView: badgesView,
     heimwegView: heimwegView,
     abendView: abendView,
     installBanner: installBanner,
     installSheet: installSheet,
     pendingBar: pendingBar,
     skeletonView: skeletonView,
-    pendingCard: pendingCard,
     feedView: feedView,
-    galleryView: galleryView,
     mapView: mapView,
     mapPopup: mapPopup,
     groupView: groupView,
