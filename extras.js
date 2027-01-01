@@ -44,7 +44,7 @@
         '<button type="button" class="linkbtn quiet" data-action="body-off">Nein danke</button></div></div>';
     }
     // Ohne geladene Getränke käme ein zu niedriger Wert heraus.
-    if (!state.night) return '<p class="tiny muted">Die Promille-Schätzung braucht Netz.</p>';
+    if (!state.night) return '<p class="tiny muted">' + L.netText(state, 'Die Promille-Schätzung braucht Netz.', 'Die Promille-Schätzung geht gerade nicht.') + '</p>';
     var p = L.promille(list, body, now);
     if (!p) return '';
     var text = p.hi < 0.05 ? 'kaum messbar' : dec(p.lo) + ' bis ' + dec(p.hi) + ' ‰';

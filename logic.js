@@ -413,6 +413,10 @@
     return String(v).replace('.', ',');
   }
 
+  /* Maßgeblich ist die angezeigte, gerundete Zahl: 0,96 steht als 1 da. */
+  function pointWord(n) { return fmt(n) === '1' ? 'Punkt' : 'Punkte'; }
+  function points(n) { return fmt(n) + ' ' + pointWord(n); }
+
   function describeSize(ml) {
     if (ml < 100) return fmt(ml / 10) + ' cl';
     return String(Math.round(ml / 10) / 100).replace('.', ',') + ' l';
@@ -616,7 +620,7 @@
   /* Beim zweiten Senden derselben Werte nennt der Server keinen Grund für gekürzte Punkte. */
   function editedText(res) {
     var why = { alkohol: 'Alkohol-Obergrenze', punkte: 'Punkte-Limit' }[res.reason] || 'Limit';
-    return 'Geändert. Zählt jetzt ' + fmt(res.points) + (Number(res.points) === 1 ? ' Punkt' : ' Punkte') + (res.capped ? ' (' + why + ' erreicht).' : '.');
+    return 'Geändert. Zählt jetzt ' + points(res.points) + (res.capped ? ' (' + why + ' erreicht).' : '.');
   }
 
   /* Vorschau beim Ändern: gerechnet wie auf dem Server, ohne den Eintrag selbst und zu seiner Uhrzeit. */
@@ -773,6 +777,31 @@
     var m = String(e.message || e);
     if (/failed to fetch|networkerror|load failed|network request failed|network connection|could not connect|fetch failed|timed? ?out|offline/i.test(m)) return true;
     return typeof navigator !== 'undefined' && navigator.onLine === false && !e.code;
+  }
+
+  /* Der Server selbst ist gestört (5xx), egal welcher Teil von Supabase antwortet. */
+  function serverFault(e) { return !!e && (e.server === true || Number(e.status) >= 500); }
+
+  /* Kam eine Antwort? Nur für die Texte, das Verhalten richtet sich nach isNetworkError. */
+  function serverAnswered(e) {
+    if (!e) return false;
+    if (serverFault(e) || Number(e.status) >= 400) return true;
+    return !isNetworkError(e) || /^(PGRST\d+|[0-9A-Z]{5})$/.test(String(e.code || ''));
+  }
+
+  /* Bei Datenabfragen steht der Status nur in der Antwort, nicht im Fehler. */
+  function answerError(r) {
+    return r.status >= 500 ? Object.assign(new Error('HTTP ' + r.status), r.error, { server: true }) : r.error;
+  }
+
+  function serverDown(s) {
+    return !!s.server && !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  }
+
+  function offlineError(s) { return Object.assign(new Error('offline'), { server: serverDown(s) }); }
+
+  function netText(s, text, serverText) {
+    return serverDown(s) ? serverText || 'Server gerade nicht erreichbar.' : text;
   }
 
   /* ---------- Letzter Stand für ohne Netz ---------- */
@@ -1062,6 +1091,18 @@
     return null;
   }
 
+  function recapKey(s, w) { return [s.uid, s.group.id, w.from].join('|'); }
+
+  /* Gibt es Einträge im Monat des Rückblicks? Nur true, wenn das bekannt ist. */
+  function recapKnown(s, w) {
+    var inside = function (day) { return day >= w.from && day < w.to; };
+    var rows = (s.drinks || []).filter(function (d) { return inside(d.party_day); });
+    var asked = s.recap && s.recap[recapKey(s, w)];
+    var mine = rows.some(function (d) { return d.user_id === s.uid; }) || !!asked && asked.has === true;
+    var days = s.feed && s.feed.gid === s.group.id ? s.feed.days : [];
+    return { mine: mine, any: mine || rows.length > 0 || days.some(function (x) { return inside(x.day); }) };
+  }
+
   function parseDay(day) {
     var p = String(day).split('-');
     return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
@@ -1266,6 +1307,14 @@
     counterDef: counterDef,
     countersSummary: countersSummary,
     isNetworkError: isNetworkError,
+    serverFault: serverFault,
+    serverAnswered: serverAnswered,
+    answerError: answerError,
+    serverDown: serverDown,
+    offlineError: offlineError,
+    netText: netText,
+    recapKey: recapKey,
+    recapKnown: recapKnown,
     RECENT_SHOWN: RECENT_SHOWN,
     dayLabel: dayLabel,
     dayLabelShort: dayLabelShort,
@@ -1332,6 +1381,8 @@
     money: money,
     creditLabel: creditLabel,
     fmt: fmt,
+    pointWord: pointWord,
+    points: points,
     describeSize: describeSize,
     drinkLabel: drinkLabel,
     timeAgo: timeAgo,

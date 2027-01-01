@@ -2,6 +2,11 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 89, date: '1. Januar', title: 'Klare Meldungen', items: [
+      'Ist der Server gestört, steht das jetzt da. „Kein Netz“ heißt wirklich kein Netz.',
+      'Der Monatsrückblick erscheint nur, wenn es in dem Monat Einträge gibt.',
+      '„1 Punkt“ statt „1 Punkte“.',
+      'Beim Registrieren verschwindet der Hinweis zur E-Mail, sobald du sie änderst.'] },
     { v: 88, date: '1. Januar', title: 'Getränk ändern', items: [
       'Falsch eingetragen? Mit dem Stift im Verlauf änderst du Sorte und Menge, bis 6 Uhr morgens.',
       'Foto, Uhrzeit, Ort und Song bleiben. Die Punkte werden neu gerechnet.',

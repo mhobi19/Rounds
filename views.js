@@ -208,7 +208,7 @@
     var has = limit != null && limit > 0;
     var pct = has ? Math.min(1, used / limit) : 0;
     var cls = !has ? ' none' : (pct >= 1 ? ' full' : (pct >= 0.8 ? ' warn' : ''));
-    var sub = has ? 'von ' + fmt(limit) + ' Punkten' : 'Punkte · kein Limit';
+    var sub = has ? 'von ' + Logic.points(limit).replace(/e$/, 'en') : Logic.pointWord(used) + ' · kein Limit';
     return '<div class="ring-wrap' + cls + '">' +
       '<svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="r-bg" cx="60" cy="60" r="52"></circle>' +
       (has ? '<circle class="r-fg" cx="60" cy="60" r="52" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - pct)).toFixed(1) + '" transform="rotate(-90 60 60)"></circle>' : '') +
@@ -217,7 +217,7 @@
 
   function urgencyNotes(t, lp, lg) {
     var items = [
-      { kind: 'Punkte-Limit', unit: 'Punkte', used: Number(t.points) || 0, lim: lp },
+      { kind: 'Punkte-Limit', unit: Logic.pointWord(lp - (Number(t.points) || 0)), used: Number(t.points) || 0, lim: lp },
       { kind: 'Alkohol-Limit', unit: 'g', used: Number(t.grams) || 0, lim: lg }
     ];
     var out = '';
@@ -251,7 +251,7 @@
     var lp = limitOrNull(g.daily_limit), lg = limitOrNull(g.alcohol_limit_g);
     var alc = '<div class="stat"><span class="stat-l">Alkohol</span><span class="stat-v">' + fmt(t.grams) + ' g</span>' +
       (lg == null ? '<span class="stat-s">kein Limit</span>' : bar(t.grams, lg) + '<span class="stat-s">von ' + fmt(lg) + ' g</span>') + '</div>';
-    var cnt = '<div class="stat"><span class="stat-l">Getränke</span><span class="stat-v">' + t.count + '</span><span class="stat-s">heute</span></div>';
+    var cnt = '<div class="stat"><span class="stat-l">' + (t.count === 1 ? 'Getränk' : 'Getränke') + '</span><span class="stat-v">' + t.count + '</span><span class="stat-s">heute</span></div>';
     return '<div class="card tonight">' +
       '<div class="card-title">Dein Abend</div>' +
       '<div class="tonight-body">' + ring(t.points, lp) + '<div class="tonight-side">' + alc + cnt + '</div></div>' +
@@ -264,7 +264,7 @@
 
   function wrappedBanner(state) {
     var w = Logic.wrappedWindow(state.now || new Date());
-    if (!w || state.offline) return '';
+    if (!w || state.offline || !state.group || !Logic.recapKnown(state, w).mine) return '';
     return '<div class="card wr-banner"><div class="wr-banner-t"><b>Dein ' + esc(w.label) + ' ist da</b>' +
       '<span>Dein persönlicher Rückblick, nur für dich. Noch bis ' + esc(w.untilLabel) + '.</span></div>' +
       '<button type="button" class="btn primary" data-action="open-wrapped">Ansehen</button></div>';
@@ -273,7 +273,7 @@
   /* Bleibt auch ohne Netz stehen, damit der Tipp darauf den Grund nennt. */
   function crewWrappedBanner(state) {
     var w = Logic.wrappedWindow(state.now || new Date());
-    if (!w || !state.group) return '';
+    if (!w || !state.group || !Logic.recapKnown(state, w).any) return '';
     return '<div class="card wr-banner"><div class="wr-banner-t"><b>Euer ' + esc(w.label) + ' ist da</b>' +
       '<span>Der Rückblick für die ganze Gruppe. Noch bis ' + esc(w.untilLabel) + '.</span></div>' +
       '<button type="button" class="btn primary" data-action="open-crew-wrapped" aria-label="Gruppen-Rückblick ansehen">Ansehen</button></div>';
@@ -295,7 +295,7 @@
     var badge = mine || next || Logic.RANKS[0];
     var sub = !c ? 'Ränge kaufen und tragen' : !next ? 'Alle Ränge gekauft' : bal >= price ? next.name + ' jetzt kaufbar' : 'Noch ' + Logic.money(price - bal) + ' bis ' + next.name;
     var unknown = state.offline && !mine && !c;
-    if (unknown) sub = 'Braucht Netz';
+    if (unknown) sub = Logic.netText(state, 'Braucht Netz', 'Gerade nicht erreichbar');
     return '<button type="button" class="shopc" data-action="gsheet" data-kind="shop">' +
       '<span class="shopc-b' + (mine ? '' : ' none') + '">' + rankSvg(badge.id, true) + '</span>' +
       '<span class="shopc-t">' + (unknown ? '' : '<small>Shop</small>') + '<b>' + esc(unknown ? 'Shop' : mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
@@ -424,7 +424,7 @@
   function noStand(state, period) {
     if (!state.stale) return '<p class="tiny muted center">Wird geladen …</p>';
     return '<div class="empty"><p class="empty-t">' + (period && state.loadedAt ? 'Für diesen Zeitraum ist kein Stand gespeichert.' : 'Für diese Gruppe ist noch kein Stand gespeichert.') +
-      '</p><p class="muted">Mit Netz lädt er automatisch.</p></div>';
+      '</p><p class="muted">' + Logic.netText(state, 'Mit Netz lädt er automatisch.', 'Er lädt, sobald der Server wieder antwortet.') + '</p></div>';
   }
 
   function rankView(state) {
@@ -495,25 +495,25 @@
       var h = n.points > 0 ? Math.max(3, Math.round(n.points / max * (H - 10))) : 2;
       var x = (i * (bw + gap)).toFixed(1);
       var last = i === perNight.length - 1;
-      return '<rect class="nbar' + (last ? ' now' : '') + (n.points > 0 ? '' : ' zero') + '" x="' + x + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '" rx="4"><title>' + esc(shortDay(n.day) + ': ' + fmt(n.points) + ' Punkte, ' + n.count + ' Getränke') + '</title></rect>';
+      return '<rect class="nbar' + (last ? ' now' : '') + (n.points > 0 ? '' : ' zero') + '" x="' + x + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '" rx="4"><title>' + esc(shortDay(n.day) + ': ' + Logic.points(n.points) + ', ' + n.count + (n.count === 1 ? ' Getränk' : ' Getränke')) + '</title></rect>';
     }).join('');
     return '<svg class="nchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Punkte der letzten 14 Abende">' + bars + '</svg>' +
-      '<div class="nchart-axis"><span>' + esc(shortDay(perNight[0].day)) + '</span><span>Höchster Abend: ' + esc(fmt(max)) + ' Punkte</span><span>heute</span></div>';
+      '<div class="nchart-axis"><span>' + esc(shortDay(perNight[0].day)) + '</span><span>Höchster Abend: ' + esc(Logic.points(max)) + '</span><span>heute</span></div>';
   }
 
   function statsView(state) {
     var head = '<div class="stack">' + periodRow(state) + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
     if (state.statsError) return head + '<div class="empty">' + esc(state.statsError) + '<br><button class="btn" data-action="reload-stats">Erneut laden</button></div></div>';
-    if (!state.statsDrinks && state.offline) return head + '<div class="empty">Die Statistik braucht Netz.</div></div>';
+    if (!state.statsDrinks && state.offline) return head + '<div class="empty">' + Logic.netText(state, 'Die Statistik braucht Netz.') + '</div></div>';
     if (!state.statsDrinks) return head + '<div class="empty">Lade Statistik…</div></div>';
     var st = Logic.computeStats(state.statsDrinks, state.uid, state.period, state.now || new Date(), (state.members || []).length || 1);
     var me = st.me;
     var html = head;
     html += '<section class="sec"><h3>Deine Zahlen</h3>' +
       (me.count
-        ? '<div class="tiles">' + tile('Getränke', String(me.count)) + tile('Punkte', fmt(me.points)) + tile('Alkohol', fmt(me.grams), ' g') + tile('Abende', String(me.nights)) + '</div>' +
+        ? '<div class="tiles">' + tile(me.count === 1 ? 'Getränk' : 'Getränke', String(me.count)) + tile(Logic.pointWord(me.points), fmt(me.points)) + tile('Alkohol', fmt(me.grams), ' g') + tile(me.nights === 1 ? 'Abend' : 'Abende', String(me.nights)) + '</div>' +
           (me.favorite ? '<p class="fav"><span class="muted">Lieblingsgetränk</span><b>' + esc(me.favorite.name) + '</b><span class="muted">' + me.favorite.count + 'x</span></p>' : '') +
-          '<p class="tiny muted">Im Schnitt ' + esc(fmt(me.avgPointsPerNight)) + ' Punkte pro Abend.</p>'
+          '<p class="tiny muted">Im Schnitt ' + esc(Logic.points(me.avgPointsPerNight)) + ' pro Abend.</p>'
         : '<p class="muted">In diesem Zeitraum hast du noch nichts eingetragen.</p>') +
       '</section>';
     if (me.byCategory.length) {
@@ -525,7 +525,7 @@
     var g = st.group;
     html += '<section class="sec"><h3>Die ganze Gruppe</h3>' +
       (g.count
-        ? '<div class="tiles three">' + tile('Getränke', String(g.count)) + tile('Punkte', fmt(g.points)) + tile('Alkohol', fmt(g.grams), ' g') + '</div>' +
+        ? '<div class="tiles three">' + tile(g.count === 1 ? 'Getränk' : 'Getränke', String(g.count)) + tile(Logic.pointWord(g.points), fmt(g.points)) + tile('Alkohol', fmt(g.grams), ' g') + '</div>' +
           '<div class="recs">' +
           (st.records.mostDrinks ? '<p class="rec"><span class="muted">Meiste Getränke an einem Abend</span><b>' + esc(nameOf(state, st.records.mostDrinks.user_id)) + ': ' + st.records.mostDrinks.count + '</b><span class="muted">am ' + esc(shortDay(st.records.mostDrinks.day)) + '</span></p>' : '') +
           (st.records.mostPoints ? '<p class="rec"><span class="muted">Meiste Punkte an einem Abend</span><b>' + esc(nameOf(state, st.records.mostPoints.user_id)) + ': ' + esc(fmt(st.records.mostPoints.points)) + '</b><span class="muted">am ' + esc(shortDay(st.records.mostPoints.day)) + '</span></p>' : '') +
@@ -629,13 +629,18 @@
     var waiting = items.filter(function (i) { return !i.failed; });
     var failed = items.filter(function (i) { return i.failed; });
     var html = '';
+    var server = Logic.serverDown(state);
     if (state.offline || state.stale) {
-      html += '<div class="pbar"><div><b>' + (state.offline ? 'Offline' : 'Kein Netz') + ' · ' + esc(state.loadedAt ? Logic.standLabel(state.loadedAt, new Date()) : 'Kein Stand gespeichert') + '</b><small>' +
+      var stand = esc(state.loadedAt ? Logic.standLabel(state.loadedAt, new Date()) : 'Kein Stand gespeichert');
+      html += '<div class="pbar"><div><b>' + (server ? 'Server gerade nicht erreichbar' : (state.offline ? 'Offline' : 'Kein Netz') + ' · ' + stand) + '</b><small>' +
         (waiting.length
           ? waiting.length + (waiting.length === 1 ? ' Getränk wartet und wird' : ' Getränke warten und werden') + ' automatisch gesendet.'
-          : 'Eintragen geht weiter. Fotos, Karte und Chat brauchen Netz.') + '</small></div></div>';
+          : !server ? 'Eintragen geht weiter. Fotos, Karte und Chat brauchen Netz.'
+            : (state.offline ? 'Eintragen geht weiter. ' : '') + 'Neues lädt, sobald er wieder antwortet.') +
+        // Geschützte Leerzeichen: Der Stand bricht nicht in sich um.
+        (server ? ' ' + stand.replace(/ /g, '\u00a0') + '.' : '') + '</small></div></div>';
     } else if (waiting.length) {
-      html += '<div class="pbar"><div><b>' + waiting.length + (waiting.length === 1 ? ' Getränk wartet' : ' Getränke warten') + ' auf Netz</b><small>Wird automatisch gesendet, sobald du online bist.</small></div>' +
+      html += '<div class="pbar"><div><b>' + waiting.length + (waiting.length === 1 ? ' Getränk wartet' : ' Getränke warten') + (server ? ' auf den Server' : ' auf Netz') + '</b><small>Wird automatisch gesendet, sobald ' + (server ? 'er wieder antwortet' : 'du online bist') + '.</small></div>' +
         '<button type="button" class="btn sm" data-action="flush-queue">Jetzt senden</button></div>';
     }
     failed.forEach(function (i) {
@@ -685,7 +690,7 @@
         '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
       '</div>' +
       '<button class="shot-btn' + (state.offline ? ' off' : '') + skin(state, d.user_id, 'frame') + '" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
-        (state.stale ? '<span class="shot-off">Foto braucht Netz</span>' : '') +
+        (state.stale ? '<span class="shot-off">' + Logic.netText(state, 'Foto braucht Netz', 'Foto lädt später') + '</span>' : '') +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
         (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
@@ -715,7 +720,7 @@
   /* ---------- Abend-Galerie ---------- */
   function galleryView(state) {
     var head = lt('Verlauf') + seg('feedmode', 'mode', FEED_MODES, 'gallery') + '<div class="rs-launches">' + storyLink('archive', 'Night Memories') + '</div>';
-    if (state.offline) return '<div class="stack">' + head + '<div class="empty">Die Galerie braucht Netz.<br><span class="muted">Sobald du online bist, geht es weiter.</span></div></div>';
+    if (state.offline) return '<div class="stack">' + head + '<div class="empty">' + Logic.netText(state, 'Die Galerie braucht Netz.') + '<br><span class="muted">' + Logic.netText(state, 'Sobald du online bist, geht es weiter.', 'Sobald er wieder antwortet, geht es weiter.') + '</span></div></div>';
     if (state.galError) return '<div class="stack">' + head + '<div class="empty">' + esc(state.galError) + '<br><button class="btn" data-action="reload-gallery">Erneut laden</button></div></div>';
     if (!state.galDrinks) return '<div class="stack">' + head + '<div class="empty">Lade Galerie…</div></div>';
     var members = (state.members || []).length || 1;
@@ -790,7 +795,7 @@
       '<div class="map-header"><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
       '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div></div>' +
       '<div id="map" class="map" role="region" aria-label="Karte"></div>' +
-      '<p class="tiny muted center maphint">' + (state.offline ? 'Die Karte braucht Netz.' : withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '')) + '</p>' +
+      '<p class="tiny muted center maphint">' + (state.offline ? Logic.netText(state, 'Die Karte braucht Netz.') : withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '')) + '</p>' +
     '</div>';
   }
 
@@ -804,7 +809,7 @@
           '<b>' + esc(name) + '</b>' +
           '<span class="pop-drink">' + esc(Logic.drinkLabel(d)) + '</span>' +
           '<span class="pop-sub">' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + editedMark(d) + '</span>' +
-          '<span class="pop-sub">' + esc(Logic.timeAgo(d.created_at, now)) + ' · <em class="pop-pts">+' + fmt(d.points) + ' Punkte</em></span>' +
+          '<span class="pop-sub">' + esc(Logic.timeAgo(d.created_at, now)) + ' · <em class="pop-pts">+' + Logic.points(d.points) + '</em></span>' +
         '</div>' +
       '</div>';
     }).join('') + '</div>';
@@ -881,7 +886,7 @@
       }).join('') + (members.length > 5 ? '<span class="av sm more">+' + (members.length - 5) + '</span>' : '') + '</span>' +
       '<span class="grow-t"><b>' + members.length + (members.length === 1 ? ' Mitglied' : ' Mitglieder') + '</b><small>' + esc(names) + '</small></span>' + icon('chevron') + '</button>';
 
-    var tiles = '<div class="tiles">' + ruleTile('Punkte pro Abend', lpTxt) + ruleTile('Alkohol pro Abend', lgTxt, lgTxt ? 'g' : '') + '</div>' +
+    var tiles = '<div class="tiles">' + ruleTile((lpTxt ? Logic.pointWord(g.daily_limit) : 'Punkte') + ' pro Abend', lpTxt) + ruleTile('Alkohol pro Abend', lgTxt, lgTxt ? 'g' : '') + '</div>' +
       '<p class="gline"><span>Streak-Bonus</span><b class="' + (streakOn ? 'on' : 'off') + '">' + (streakOn ? 'an' : 'aus') + '</b></p>';
 
     var rows = '<div class="glist">' +
@@ -968,7 +973,7 @@
     var grams = counted.reduce(function (s, d) { return s + (Number(d.alcohol_g) || 0); }, 0);
     var points = p.row ? Number(p.row.points) || 0 : counted.reduce(function (s, d) { return s + (Number(d.points) || 0); }, 0);
     var kpi = function (value, label) { return '<div><b>' + value + '</b><small>' + label + '</small></div>'; };
-    body += '<div class="kpis">' + kpi(fmt(Math.round(points * 10) / 10), 'Punkte') + kpi(counted.length, counted.length === 1 ? 'Getränk' : 'Getränke') + kpi(fmt(Math.round(grams)) + ' g', 'Alkohol') + '</div>';
+    body += '<div class="kpis">' + kpi(fmt(points), Logic.pointWord(points)) + kpi(counted.length, counted.length === 1 ? 'Getränk' : 'Getränke') + kpi(fmt(Math.round(grams)) + ' g', 'Alkohol') + '</div>';
     if (!p.drinks.length) {
       return sheetShell(p.name, head, body + emptyBlock(['bier', 'wein'], 'Kein Getränk in diesem Zeitraum.', p.period === 'gesamt' ? '' : 'Unter „Gesamt“ steht alles.'));
     }
@@ -1318,7 +1323,7 @@
     if (res.capped && res.points <= 0) {
       note = '<div class="note bad">' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze erreicht' : 'Punkte-Limit erreicht') + ': dieses Getränk gibt keine Punkte mehr. Wasser, Essen, Pause.</div>';
     } else if (res.capped) {
-      note = '<div class="note warn">Es zählen nur ' + fmt(res.points) + ' Punkte (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ').</div>';
+      note = '<div class="note warn">Es zählen nur ' + Logic.points(res.points) + ' (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ').</div>';
     }
     if (sctx && sctx.on) {
       note += st.mt > 10
@@ -1326,7 +1331,7 @@
         : ls.edit ? '' : '<div class="note hint">Streak an: Bonus, wenn das letzte Getränk (ab 1 Punkt) höchstens 90 Min. her ist.</div>';
     }
     return '<div class="preview">' +
-      '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + (Math.abs((res.capped ? res.points : raw) - 1) < 1e-9 ? 'Punkt' : 'Punkte') +
+      '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + Logic.pointWord(res.capped ? res.points : raw) +
         (st.mt > 10 ? ' <span class="sx">×' + fmt(st.x) + '</span>' : '') + '</div>' +
       '<div class="pv-sub muted">' + esc(ls.name || cat_label(v)) + ' · ' + fmt(g) + ' g Alkohol · Vorschau</div>' + (ctx.boost ? '<div class="boost-note">Booster ×1,5' + (ls.edit ? '' : ' läuft') + '</div>' : '') + note +
     '</div>';
@@ -1447,7 +1452,7 @@
   function counterSheetView(cv) {
     var sum = cv.sum;
     var rows = Logic.COUNTER_KINDS.map(function (k) {
-      var sub = k.points > 0 ? '+' + fmt(k.points) + ' Punkte · Foto optional' : 'Ohne Punkte · nur für dich';
+      var sub = k.points > 0 ? '+' + Logic.points(k.points) + ' · Foto optional' : 'Ohne Punkte · nur für dich';
       var dis = cv.busy ? ' disabled' : '';
       return '<div class="cnt">' +
         '<span class="cnt-ic">' + icon(k.key) + '</span>' +
@@ -1461,8 +1466,8 @@
     }).join('');
     var notes = '';
     if (cv.error) notes += '<p class="msg" role="alert">' + esc(cv.error) + '</p>';
-    if (cv.queued > 0) notes += '<p class="tiny muted">' + cv.queued + (cv.queued === 1 ? ' Zähler wartet' : ' Zähler warten') + ' auf Netz und wird automatisch gesendet.</p>';
-    else if (cv.offline) notes += '<p class="tiny muted">Kein Netz. Zählen geht trotzdem, Fotos brauchen Netz.</p>';
+    if (cv.queued > 0) notes += '<p class="tiny muted">' + cv.queued + (cv.queued === 1 ? ' Zähler wartet' : ' Zähler warten') + (cv.server ? ' auf den Server' : ' auf Netz') + ' und wird automatisch gesendet.</p>';
+    else if (cv.offline) notes += '<p class="tiny muted">' + Logic.netText(cv, 'Kein Netz. Zählen geht trotzdem, Fotos brauchen Netz.', 'Server gerade nicht erreichbar. Zählen geht trotzdem, nur ohne Foto.') + '</p>';
     return '<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Zähler">' +
       '<header class="sheet-head"><h2>Zähler</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
       '<div class="sheet-body">' + modeChips('counter') + rows + notes +
@@ -1506,7 +1511,7 @@
         '<p class="wr-sub">' + fav.count + '× eingetragen</p>'));
     }
     pages.push(wrPage('e', '<p class="wr-k">Euer stärkster Abend</p><h2 class="wr-big">' + esc(shortDay(d.bestNight.day)) + '</h2>' +
-      '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + fmt(d.bestNight.points) + ' Punkte</p>'));
+      '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + Logic.points(d.bestNight.points) + '</p>'));
     pages.push(wrPage('c', '<p class="wr-k">Das war euer ' + esc(wr.label) + '</p><h2 class="wr-big">' + d.count + (d.count === 1 ? ' Getränk' : ' Getränke') + '</h2>' +
       '<p class="wr-sub">' + esc(wr.group) + '</p>' + close));
     return pages;
@@ -1532,7 +1537,7 @@
     }
     pages.push(wrPage('b', '<p class="wr-k">Du hast getrackt</p><div class="wr-num" data-count="' + d.count + '">' + d.count + '</div>' +
       '<p class="wr-sub">' + (d.count === 1 ? 'Getränk' : 'Getränke') + ' an ' + d.nights + (d.nights === 1 ? ' Abend' : ' Abenden') + '</p>' +
-      '<p class="wr-small">' + fmt(d.points) + ' Punkte aus Getränken</p>'));
+      '<p class="wr-small">' + Logic.points(d.points) + ' aus Getränken</p>'));
     pages.push(wrPage('c', '<p class="wr-k">Deine Top ' + d.top.length + '</p><ol class="wr-top5">' + d.top.map(function (t, i) {
       return '<li><span class="wr-rk">' + (i + 1) + '</span><span class="wr-nm">' + esc(t.name) + '</span><span class="wr-ct">' + t.count + '×</span></li>';
     }).join('') + '</ol>'));
@@ -1547,7 +1552,7 @@
     }
     if (d.bestNight) {
       pages.push(wrPage('e', '<p class="wr-k">Dein stärkster Abend</p><h2 class="wr-big">' + esc(shortDay(d.bestNight.day)) + '</h2>' +
-        '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + fmt(d.bestNight.points) + ' Punkte</p>'));
+        '<p class="wr-sub">' + d.bestNight.count + (d.bestNight.count === 1 ? ' Getränk' : ' Getränke') + ' · ' + Logic.points(d.bestNight.points) + '</p>'));
     }
     if (d.weekday) {
       pages.push(wrPage('b2', '<p class="wr-k">Dein Rhythmus</p><h2 class="wr-big">' + esc(d.weekday.label) + '</h2>' +
@@ -1560,7 +1565,7 @@
     }
     if (wr.rank) {
       pages.push(wrPage('a2', '<p class="wr-k">Dein Platz</p><div class="wr-num" data-count="' + wr.rank.rank + '">' + wr.rank.rank + '</div>' +
-        '<p class="wr-sub">von ' + wr.rank.total + ' in ' + esc(wr.group) + '</p><p class="wr-small">' + fmt(wr.rank.points) + ' Punkte im ' + esc(wr.label) + '</p>'));
+        '<p class="wr-sub">von ' + wr.rank.total + ' in ' + esc(wr.group) + '</p><p class="wr-small">' + Logic.points(wr.rank.points) + ' im ' + esc(wr.label) + '</p>'));
     }
     var share = wr.url
       ? '<img class="wr-card" src="' + wr.url + '" alt="Deine Zusammenfassung">'

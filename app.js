@@ -22,7 +22,7 @@
     today: { points: 0, grams: 0, count: 0 },
     tab: 'rank', period: 'heute', mapPeriod: 'woche', ranks: {}, credit: null, creditErr: null, creditBusy: false,
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, gsheet: null,
-    pending: [], offline: false, rankMode: 'board', statsDrinks: null, statsError: null,
+    pending: [], offline: false, server: false, recap: {}, rankMode: 'board', statsDrinks: null, statsError: null,
     feedMode: 'feed', galDrinks: null, galDay: null, galError: null, galMemories: null, wr: null, chat: null, unread: 0,
     person: null, pushHelp: false, platform: 'ios'
   };
@@ -120,6 +120,7 @@
 
   function humanError(e) {
     var m = (e && e.message) ? String(e.message) : String(e || 'Unbekannter Fehler');
+    if (Logic.serverFault(e)) return 'Server gerade nicht erreichbar. Bitte später nochmal versuchen.';
     if (/invalid login credentials/i.test(m)) return 'E-Mail oder Passwort falsch.';
     if (/email not confirmed/i.test(m)) return 'Bitte bestätige zuerst deine E-Mail über den Link, den wir dir geschickt haben.';
     if (/email signups are disabled/i.test(m)) return 'Registrieren mit E-Mail ist gerade nicht möglich.';
@@ -191,7 +192,8 @@
     bindEvents();
     if (libOk) {
       sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: authStorage }
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: authStorage },
+        global: { fetch: watchedFetch }
       });
       sb.auth.onAuthStateChange(function (event, session) {
         state.session = session;
@@ -210,7 +212,7 @@
     } catch (e) {
       logError('init', e);
       var c2 = readCache();
-      if (c2 && Logic.isNetworkError(e)) { await enterOffline(c2); }
+      if (c2 && Logic.isNetworkError(e)) { await enterOffline(c2, e); }
       else { showAuth(); setMsg('auth-msg', humanError(e)); }
     }
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -226,7 +228,7 @@
         flushQueue(false);
       }
     });
-    window.addEventListener('offline', function () { if (state.uid && state.group) fallBack(); });
+    window.addEventListener('offline', function () { noteFail(); if (state.uid && state.group) fallBack(); });
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       if (state.offline) { render(true); if (navigator.onLine !== false) leaveOffline(); }
@@ -247,11 +249,19 @@
     }, 45000);
   }
 
+  /* Merkt sich gestörte Antworten: Die Bibliothek versucht es still weiter, bis die Zeit um ist. */
+  function watchedFetch(url, opts) {
+    return fetch(url, opts).then(function (r) {
+      state.badAt = r.status >= 500 ? Date.now() : 0;
+      return r;
+    }, function (e) { state.badAt = 0; throw e; });
+  }
+
   function withTimeout(promise, ms) {
     var timer;
     return Promise.race([
       promise,
-      new Promise(function (_, rej) { timer = setTimeout(function () { rej(new Error('Failed to fetch (Zeitüberschreitung)')); }, ms); })
+      new Promise(function (_, rej) { timer = setTimeout(function () { rej(Object.assign(new Error('Failed to fetch (Zeitüberschreitung)'), { server: justBad() })); }, ms); })
     ]).finally(function () { clearTimeout(timer); });
   }
 
@@ -386,6 +396,15 @@
     }
   }
 
+  /* Meldungen zur Adresse selbst gelten nicht mehr, sobald sie geändert wird. */
+  var MAIL_MSG = /^Diese E-Mail/;
+  function mailChanged(input) {
+    var m = $('auth-msg');
+    if (!m || !MAIL_MSG.test(m.textContent)) return;
+    setMsg('auth-msg', '');
+    input.removeAttribute('aria-invalid');
+  }
+
   async function onAuthSubmit(form) {
     var mode = form.getAttribute('data-mode');
     var fd = new FormData(form);
@@ -436,7 +455,10 @@
         authFails++;
         if (authFails >= 5) { authFails = 0; authLockUntil = Date.now() + 30000; }
       }
-      fail(humanError(e), mode === 'login' ? 'password' : null);
+      var text = humanError(e);
+      // Nur wenn die Anmeldung selbst abgelehnt wurde, kann es am Passwort liegen.
+      var refused = r && r.error && !Logic.isNetworkError(e) && !Logic.serverFault(e);
+      fail(text, MAIL_MSG.test(text) ? 'email' : mode === 'login' && refused ? 'password' : null);
     } finally {
       btn.disabled = false;
     }
@@ -471,7 +493,7 @@
   }
 
   /* Server kurz gestört (5xx) gilt wie kein Netz: Anmeldung und Stand bleiben. */
-  function loadError(r) { return r.status >= 500 ? new Error('offline') : r.error; }
+  function loadError(r) { return r.status >= 500 ? Object.assign(new Error('offline'), { server: true }) : r.error; }
 
   async function loadGroups() {
     var uid = state.uid;
@@ -568,6 +590,18 @@
     render(known);
   }
 
+  function justBad() { return Date.now() - (state.badAt || 0) < CONNECT_MS; }
+
+  /* Woran der letzte Versuch gescheitert ist, steuert nur die Texte. Ohne e: Zeit abgelaufen. */
+  function noteFail(e) {
+    state.server = navigator.onLine !== false && (e ? Logic.serverAnswered(e) : justBad());
+  }
+
+  /* Meldung beim Laden: passt zum Hinweiskasten. Abgelaufene Sitzung geht vor, da muss man selbst etwas tun. */
+  function loadText(e) {
+    return Logic.netText({ server: Logic.serverAnswered(e) && !/jwt expired/i.test(String(e.message)) }, humanError(e));
+  }
+
   /* Vor jeder Anzeige: Rangliste passend zum Zeitraum, „heute“ nie von einem früheren Abend. */
   function syncStand() {
     state.now = new Date();
@@ -591,13 +625,13 @@
     boardSpot = null;
     state.loadToken++;
     state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = [];
-    state.offline = false; state.night = null; state.credit = null; state.ranks = {}; state.extras = {};
+    state.offline = false; state.server = false; state.recap = {}; state.night = null; state.credit = null; state.ranks = {}; state.extras = {};
     resetGroup();
     clearCache();
     $('view').innerHTML = '';
   }
 
-  async function enterOffline(c) {
+  async function enterOffline(c, e) {
     state.uid = c.uid;
     state.profile = { id: c.uid, display_name: c.name };
     state.groups = c.groups;
@@ -606,6 +640,7 @@
     state.group = state.groups.filter(function (g) { return g.id === saved; })[0] || state.groups[0] || null;
     state.tab = 'rank';
     state.offline = true;
+    noteFail(e);
     showStand();
     $('screen-auth').hidden = true;
     $('screen-app').hidden = false;
@@ -629,7 +664,12 @@
       await enterApp();
     } catch (e) {
       logError('Wieder online', e);
-      if (state.uid) state.offline = true;
+      var before = state.server;
+      noteFail(e);
+      if (state.uid) {
+        state.offline = true;
+        if (state.server !== before) render(true);
+      }
     } finally {
       reconnecting = false;
     }
@@ -689,13 +729,13 @@
       se.code = 'SONG_DB';
       throw se;
     }
-    if (r.error) throw r.error;
+    if (r.error) throw Logic.answerError(r);
     return r.data || {};
   }
 
   async function flushQueue(manual) {
     flushCounters();
-    if (manual && state.offline) { toast('Noch kein Netz.', 'bad'); return; }
+    if (manual && state.offline) { toast(Logic.netText(state, 'Noch kein Netz.'), 'bad'); return; }
     if (flushing || !sb || !state.session || state.offline) return;
     if (navigator.onLine === false) { if (manual) toast('Noch kein Netz.', 'bad'); return; }
     flushing = true;
@@ -715,7 +755,7 @@
           pts += Number(res.points) || 0;
           if (res.capped) capped++;
         } catch (e) {
-          if (Logic.isNetworkError(e)) { logError('Warteschlange: kein Netz', e); break; }
+          if (Logic.isNetworkError(e)) { logError('Warteschlange: kein Netz', e); noteFail(e); break; }
           if (state.uid !== item.userId) break;
           if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
             logError('Warteschlange: Datenbank-Update fehlt', e);
@@ -734,7 +774,7 @@
     }
     await refreshPending();
     if (sent) {
-      toast(sent + (sent === 1 ? ' Getränk' : ' Getränke') + ' hochgeladen, +' + Logic.fmt(pts) + ' Punkte' + (capped ? ' (Limit erreicht)' : ''), 'good', 4800);
+      toast(sent + (sent === 1 ? ' Getränk' : ' Getränke') + ' hochgeladen, +' + Logic.points(pts) + (capped ? ' (Limit erreicht)' : ''), 'good', 4800);
       await refreshGroupData(false);
     } else {
       render(true);
@@ -769,7 +809,7 @@
       sum: Logic.countersSummary(cs.rows, Logic.partyDay(new Date())),
       busy: cs.busy, error: cs.error,
       queued: readCounterQueue().filter(function (i) { return i.groupId === gid; }).length,
-      offline: !!state.offline || navigator.onLine === false
+      offline: !!state.offline || navigator.onLine === false, server: state.server
     };
   }
 
@@ -825,10 +865,10 @@
         var item = list[i];
         try {
           var r = await sb.rpc('log_counter', counterArgs(item));
-          if (r.error) throw r.error;
+          if (r.error) throw Logic.answerError(r);
           done[item.id] = true; sent++;
         } catch (e) {
-          if (Logic.isNetworkError(e)) { logError('Zähler-Warteschlange: kein Netz', e); stop = true; }
+          if (Logic.isNetworkError(e)) { logError('Zähler-Warteschlange: kein Netz', e); noteFail(e); stop = true; }
           else if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
             logError('Zähler-Warteschlange: Datenbank-Update fehlt (migration_paket15.sql)', e); stop = true;
           } else { logError('Zähler-Warteschlange: abgelehnt', e); done[item.id] = true; }
@@ -852,11 +892,11 @@
     var gid = state.group.id;
     var item = { id: uuid(), kind: kind, groupId: gid, userId: state.uid, partyDay: Logic.partyDay(new Date()), takenAt: new Date().toISOString() };
     var offline = navigator.onLine === false || !!state.offline;
-    if (file && offline) { toast('Fotos brauchen Netz. Zähl ohne Foto oder versuch es später.', 'bad', 5000); return; }
+    if (file && offline) { toast(Logic.netText(state, 'Fotos brauchen Netz. Zähl ohne Foto oder versuch es später.', 'Server gerade nicht erreichbar. Zähl ohne Foto oder versuch es später.'), 'bad', 5000); return; }
     cs.busy = true; cs.error = null;
     renderCounters();
     try {
-      if (offline) throw new Error('offline');
+      if (offline) throw Logic.offlineError(state);
       if (file) {
         var blob = await fileToBlob(file);
         item.path = gid + '/' + state.uid + '/' + uuid() + '.jpg';
@@ -864,12 +904,12 @@
         if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) throw up.error;
       }
       var r = await sb.rpc('log_counter', counterArgs(item));
-      if (r.error) throw r.error;
+      if (r.error) throw Logic.answerError(r);
       var res = r.data || {};
       var def = Logic.counterDef(kind);
       cs.rows.unshift({ kind: kind, party_day: item.partyDay, points: Number(res.points) || 0 });
       if (def.points > 0 && Number(res.points) <= 0) toast('Zähler-Limit für heute erreicht: gezählt, aber ohne Punkte.', null, 4200);
-      else if (def.points > 0) toast('+' + Logic.fmt(res.points) + ' Punkte', 'good', 1800);
+      else if (def.points > 0) toast('+' + Logic.points(res.points), 'good', 1800);
       else toast('Gezählt.', null, 1500);
       refreshGroupData(true);
     } catch (e) {
@@ -877,7 +917,8 @@
         try {
           var q = readCounterQueue(); q.push(item); writeCounterQueue(q);
           cs.rows.unshift({ kind: kind, party_day: item.partyDay, points: 0 });
-          toast('Kein Netz. Gezählt, wird später gesendet.', 'good', 3600);
+          noteFail(e);
+          toast(Logic.netText(state, 'Kein Netz. Gezählt, wird später gesendet.', 'Server gerade nicht erreichbar. Gezählt, wird später gesendet.'), 'good', 3600);
         } catch (qe) {
           logError('Zähler offline speichern', qe);
           toast('Konnte nicht gespeichert werden.', 'bad');
@@ -885,7 +926,7 @@
       } else {
         logError('Zähler speichern', e);
         if (item.path) sb.storage.from(BUCKET).remove([item.path]).then(function (x) { if (x.error) logError('Foto aufräumen', x.error); });
-        toast(Logic.isNetworkError(e) ? 'Foto konnte nicht gesendet werden. Kein Netz.' : humanError(e), 'bad', 4200);
+        toast(Logic.isNetworkError(e) ? 'Foto konnte nicht gesendet werden. ' + Logic.netText({ server: Logic.serverAnswered(e) }, 'Kein Netz.') : humanError(e), 'bad', 4200);
       }
     } finally {
       cs.busy = false;
@@ -909,7 +950,7 @@
       renderCounters();
       return;
     }
-    if (navigator.onLine === false || state.offline) { toast('Zurücknehmen geht nur mit Netz.', 'bad'); return; }
+    if (navigator.onLine === false || state.offline) { toast(Logic.netText(state, 'Zurücknehmen geht nur mit Netz.'), 'bad'); return; }
     cs.busy = true; renderCounters();
     try {
       var r = await sb.rpc('undo_counter', { p_group: gid, p_kind: kind });
@@ -1313,7 +1354,7 @@
     var now = new Date();
     var day = Logic.partyDay(now);
     // Totes Netz meldet sich oft lange nicht: bis dahin den letzten Stand zeigen.
-    var slow = setTimeout(function () { if (token === state.loadToken) fallBack(); }, CONNECT_MS);
+    var slow = setTimeout(function () { if (token === state.loadToken) { noteFail(); fallBack(); } }, CONNECT_MS);
     // Überholt dieses Laden einen Zeitraum-Wechsel, hält es dessen Umschalter mit fest.
     var spot = boardSpot;
     if (spot) spot.loads++;
@@ -1332,7 +1373,7 @@
         sb.rpc('group_extras', { p_group: gid }),
         sb.from('drinks').select('alcohol_g,created_at').eq('user_id', state.uid).gte('created_at', new Date(Date.now() - 86400000).toISOString())
       ]);
-      for (var i = 0; i < 5; i++) { if (res[i].error) throw res[i].error; }
+      for (var i = 0; i < 5; i++) { if (res[i].error) throw Logic.answerError(res[i]); }
       if (token !== state.loadToken || !state.group || state.group.id !== gid) return;
       if (!(res[0].data || []).some(function (m) { return m.user_id === uid; })) { await leftGroup(gid); return; }
       var first = state.loadedGroup !== gid, wasStale = state.stale;
@@ -1356,6 +1397,7 @@
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
       loadGroupImage().catch(function (e) { logError('Gruppenbild', e); });
       loadOtherBoards(first || wasStale).catch(function (e) { logError('Andere Zeiträume', e); });
+      loadRecap().catch(function (e) { logError('Rückblick: Einträge suchen', e); });
       loadFeedDays(gid).catch(function (e) { logError('Verlauf: ältere Abende', e); });
       render((!!soft || !!keep) && !first);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
@@ -1365,8 +1407,8 @@
       if (state.tab === 'feed' && state.feedMode === 'gallery' && !soft) loadGallery();
     } catch (e) {
       logError('Daten laden', e);
-      if (!soft) toast(humanError(e), 'bad');
-      if (token === state.loadToken) fallBack();
+      if (!soft) toast(loadText(e), 'bad');
+      if (token === state.loadToken) { noteFail(e); fallBack(); }
     } finally {
       clearTimeout(slow);
       releaseSpot(spot);
@@ -1433,9 +1475,10 @@
       if ((r.data || []).length < 1000) break;
     }
     if (state.uid !== uid || !state.group || state.group.id !== gid) return;
-    var open = state.feed && state.feed.gid === gid ? state.feed.open : {};
+    var open = state.feed && state.feed.gid === gid ? state.feed.open : {}, cards = recapCards();
     state.feed = { gid: gid, days: Object.keys(count).sort().reverse().map(function (d) { return { day: d, n: count[d] }; }), open: open };
     saveStand();
+    recapChanged(cards);
     await Promise.all(Object.keys(open).map(loadFeedDay));
     if (state.tab === 'feed' && state.feedMode !== 'gallery') render(true);
   }
@@ -1453,7 +1496,7 @@
     if (day in feed.open) { delete feed.open[day]; render(true); return; }
     var hit = feed.days.filter(function (x) { return x.day === day; })[0];
     var kept = Logic.standDay(state.drinks, day, hit ? hit.n : Infinity);
-    if (state.offline && !kept) { toast('Dieser Abend braucht Netz.'); return; }
+    if (state.offline && !kept) { toast(Logic.netText(state, 'Dieser Abend braucht Netz.')); return; }
     feed.open[day] = kept;
     render(true);
     if (state.offline) return;
@@ -1493,16 +1536,57 @@
   }
   function releaseSpot(spot) { if (spot && !--spot.loads && boardSpot === spot) boardSpot = null; }
 
+  /* ---------- Rückblick nur mit Einträgen ---------- */
+  function recapCards() { return state.group ? Views.wrappedBanner(state) + Views.crewWrappedBanner(state) : ''; }
+
+  /* Die Karte steht über der Liste: Wer schon weiter unten liest, bleibt an seiner Stelle. */
+  function recapChanged(before) {
+    if (state.tab !== 'rank' || state.rankMode === 'stats' || recapCards() === before) return;
+    var view = $('view'), y = periodTop(), scrolled = view.scrollTop > 0;
+    render(true);
+    var after = periodTop();
+    if (scrolled && y !== null && after !== null) view.scrollTop += after - y;
+  }
+
+  /* Die Gruppe ergibt sich aus Verlauf und Abenden. Für mich reicht eine Abfrage je Gruppe und Monat, außer nach dem Löschen. */
+  async function loadRecap() {
+    var w = Logic.wrappedWindow(new Date());
+    if (!w || !state.group) return;
+    var key = Logic.recapKey(state, w), e = state.recap[key] || (state.recap[key] = { has: null, done: false, busy: null });
+    if ((state.drinks || []).some(function (d) { return d.user_id === state.uid && d.party_day >= w.from && d.party_day < w.to; })) {
+      e.has = true; e.done = true; e.busy = null;
+      return;
+    }
+    if (e.done || e.busy) return;
+    var mark = e.busy = {};
+    try {
+      var r = await withTimeout(sb.from('drinks').select('id').eq('group_id', state.group.id).eq('user_id', state.uid)
+        .gte('party_day', w.from).lt('party_day', w.to).limit(1), CONNECT_MS);
+      if (r.error) throw Logic.answerError(r);
+      if (e.busy !== mark) return;
+      var cards = recapCards();
+      e.has = (r.data || []).length > 0;
+      e.done = true;
+      recapChanged(cards);
+    } finally {
+      if (e.busy === mark) e.busy = null;
+    }
+  }
+
+  function recheckRecap() {
+    Object.keys(state.recap).forEach(function (k) { state.recap[k].done = false; state.recap[k].busy = null; });
+  }
+
   async function loadBoard() {
     if (!state.group || state.offline || !sb) return;
     if (state.stale) return refreshGroupData(true);
     var gid = state.group.id, uid = state.uid, period = state.period, now = new Date(), from = Logic.periodStart(period, now);
     var current = function () { return state.uid === uid && !!state.group && state.group.id === gid; };
-    var slow = setTimeout(function () { if (current()) fallBack(); }, CONNECT_MS);
+    var slow = setTimeout(function () { if (current()) { noteFail(); fallBack(); } }, CONNECT_MS);
     var r = await sb.rpc('leaderboard', { p_group: gid, p_from: from });
     clearTimeout(slow);
     if (!current()) return;
-    if (r.error) { logError('Rangliste', r.error); toast(humanError(r.error), 'bad'); fallBack(); return; }
+    if (r.error) { var err = Logic.answerError(r); logError('Rangliste', err); toast(loadText(err), 'bad'); noteFail(err); fallBack(); return; }
     state.boards[period] = { from: from, at: now.getTime(), rows: r.data || [] };
     saveStand();
     if (state.period === period) render(!boardSpot);
@@ -2016,7 +2100,7 @@
     var stale = function () { return state.person !== p || p.turn !== turn || !$('sheet').querySelector('.person-card'); };
     try {
       if (!sb || state.offline || !navigator.onLine) {
-        p.error = 'Ohne Netz sind die Getränke nicht abrufbar.';
+        p.error = Logic.netText(state, 'Ohne Netz sind die Getränke nicht abrufbar.');
       } else {
         var from = Logic.periodStart(p.period, new Date()), rows = [];
         for (var off = 0; off < 3000; off += 500) {
@@ -3047,7 +3131,7 @@
 
   async function setGroupImage(file) {
     if (!state.group || !file) return;
-    if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
+    if (!navigator.onLine || state.offline) { toast(Logic.netText(state, 'Das Bild braucht Internet.'), 'bad'); return; }
     var img = await createImageBitmap(file);
     var k = Math.min(1, 1600 / Math.max(img.width, img.height));
     var c = document.createElement('canvas');
@@ -3059,7 +3143,7 @@
   async function editGroupImage() {
     var g = state.group;
     if (!g || !g.image_path) return;
-    if (!navigator.onLine || state.offline) { toast('Das Bild braucht Internet.', 'bad'); return; }
+    if (!navigator.onLine || state.offline) { toast(Logic.netText(state, 'Das Bild braucht Internet.'), 'bad'); return; }
     var r = await sb.storage.from(BUCKET).download(imageVariant(g.image_path, 'orig'));
     if (r.error) {
       logError('Original fehlt, bearbeite den Ausschnitt', r.error);
@@ -3275,7 +3359,7 @@
     var c = state.chat;
     if (!c || chatLoading) return;
     if (!sb || state.offline || navigator.onLine === false) {
-      if (!c.loaded) { c.loaded = true; c.error = 'Kein Netz. Der Chat braucht eine Verbindung.'; renderChatList(true); }
+      if (!c.loaded) { c.loaded = true; c.error = Logic.netText(state, 'Kein Netz. Der Chat braucht eine Verbindung.'); renderChatList(true); }
       return;
     }
     chatLoading = true;
@@ -3348,14 +3432,14 @@
     if (state.chat === c) renderChatList(true);
     try {
       var r = await sb.rpc('send_message', { p_group: c.gid, p_body: m.body, p_id: m.id });
-      if (r.error) throw r.error;
+      if (r.error) throw Logic.answerError(r);
       if (r.data && r.data.created_at) m.created_at = r.data.created_at;
       delete m.status;
       firePush(c.gid, 'chat', m.id);
     } catch (e) {
       logError('Chat senden', e);
       m.status = 'failed';
-      m.err = (Logic.isNetworkError(e) ? 'Kein Netz.' : humanError(e)) + ' Zum Wiederholen unten tippen.';
+      m.err = (Logic.isNetworkError(e) ? Logic.netText({ server: Logic.serverAnswered(e) }, 'Kein Netz.') : humanError(e)) + ' Zum Wiederholen unten tippen.';
     }
     if (state.chat === c) renderChatList(true);
   }
@@ -3645,7 +3729,7 @@
     ui.results = [];
     ui.searched = false;
     if (term.length < 2) { ui.error = 'Mindestens 2 Zeichen eingeben.'; updateSongResults(); return; }
-    if (navigator.onLine === false || state.offline) { ui.error = 'Die Suche braucht Netz.'; updateSongResults(); return; }
+    if (navigator.onLine === false || state.offline) { ui.error = Logic.netText(state, 'Die Suche braucht Netz.'); updateSongResults(); return; }
     ui.loading = true;
     ui.error = null;
     updateSongResults();
@@ -3976,7 +4060,7 @@
         window.RoundsFx.drink({
           category: drink.category, name: drink.name,
           big: res ? '+' + Logic.fmt(res.points) : 'Prost',
-          sub: res ? (Number(res.streak) > 1 ? 'Punkte, Streak ×' + Logic.fmt(res.streak) : 'Punkte') : 'auf dem Gerät gespeichert'
+          sub: res ? Logic.pointWord(res.points) + (Number(res.streak) > 1 ? ', Streak ×' + Logic.fmt(res.streak) : '') : 'auf dem Gerät gespeichert'
         });
       } catch (e) { logError('Getränk-Animation', e); }
     } else fxBubbles();
@@ -4098,7 +4182,7 @@
     ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     ctx.fillStyle = 'rgba(255,255,255,.85)';
     ctx.font = '600 56px ' + FONT;
-    ctx.fillText('Punkte', W / 2, 785);
+    ctx.fillText(Logic.pointWord(info.points), W / 2, 785);
 
     var px = 80, py = 860, pw = 920, ph = 330;
     roundRect(ctx, px, py, pw, ph, 44);
@@ -4228,7 +4312,7 @@
       blob: ls.blob
     };
     try {
-      if (navigator.onLine === false || state.offline) throw new Error('offline');
+      if (navigator.onLine === false || state.offline) throw Logic.offlineError(state);
       var res = await sendDrink(item);
       firePush(item.groupId, 'drink');
       rememberRecent(item.drink);
@@ -4236,11 +4320,11 @@
       if (res.capped && Number(res.points) <= 0) {
         toast((res.reason === 'alkohol' ? 'Alkohol-Obergrenze erreicht' : 'Punkte-Limit erreicht') + ': keine Punkte mehr heute. Wasser, Essen, Pause.', 'bad', 5200);
       } else if (res.capped) {
-        toast('+' + Logic.fmt(res.points) + ' Punkte gezählt (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ' erreicht).', 'good', 4600);
+        toast('+' + Logic.points(res.points) + ' gezählt (' + (res.reason === 'alkohol' ? 'Alkohol-Obergrenze' : 'Punkte-Limit') + ' erreicht).', 'good', 4600);
       } else if (Number(res.streak) > 1) {
-        toast('+' + Logic.fmt(res.points) + ' Punkte · Streak ×' + Logic.fmt(res.streak), 'good', 4200);
+        toast('+' + Logic.points(res.points) + ' · Streak ×' + Logic.fmt(res.streak), 'good', 4200);
       } else {
-        toast('+' + Logic.fmt(res.points) + ' Punkte', 'good');
+        toast('+' + Logic.points(res.points), 'good');
       }
       if (!(res.capped && Number(res.points) <= 0)) fxCelebrate(item.drink, res);
       await refreshGroupData(false);
@@ -4252,8 +4336,9 @@
           rememberRecent(item.drink);
           closeSheet();
           await refreshPending();
+          noteFail(e);
           render(false);
-          toast('Kein Netz. Das Getränk ist auf deinem Gerät gespeichert und wird gesendet, sobald du online bist.', 'good', 6000);
+          toast(Logic.netText(state, 'Kein Netz. Das Getränk ist auf deinem Gerät gespeichert und wird gesendet, sobald du online bist.', 'Server gerade nicht erreichbar. Das Getränk ist auf deinem Gerät gespeichert und wird automatisch gesendet.'), 'good', 6000);
           fxCelebrate(item.drink, null);
           maybeHeimweg();
           return;
@@ -4288,11 +4373,11 @@
     btn.textContent = 'Speichere…';
     setMsg('log-msg', '');
     try {
-      if (!sb || navigator.onLine === false || state.offline) throw new Error('offline');
+      if (!sb || navigator.onLine === false || state.offline) throw Logic.offlineError(state);
       var r = await withTimeout(sb.rpc('edit_drink', {
         p_id: ls.edit.drink.id, p_category: ls.category, p_name: String(ls.name).trim(), p_abv: Number(ls.abv), p_volume_ml: Number(ls.sizeMl)
       }), CONNECT_MS);
-      if (r.error) throw r.error;
+      if (r.error) throw Logic.answerError(r);
       var res = r.data || {};
       if (state.log === ls) closeSheet();
       toast(Logic.editedText(res), 'good');
@@ -4300,8 +4385,9 @@
       if (state.group && !state.stale) loadOtherBoards(true).catch(function (e) { logError('Andere Zeiträume', e); });
     } catch (e) {
       logError('Getränk ändern', e);
-      var text = Logic.isNetworkError(e) ? 'Keine Verbindung. Deine Auswahl bleibt hier, bitte mit Netz nochmal speichern.' : humanError(e);
-      if (state.log !== ls) { toast(Logic.isNetworkError(e) ? 'Keine Verbindung. Bitte im Verlauf prüfen, ob die Änderung da ist.' : text, 'bad'); return; }
+      var answered = { server: Logic.serverAnswered(e) };
+      var text = Logic.isNetworkError(e) ? Logic.netText(answered, 'Keine Verbindung. Deine Auswahl bleibt hier, bitte mit Netz nochmal speichern.', 'Server gerade nicht erreichbar. Deine Auswahl bleibt hier, bitte später nochmal speichern.') : humanError(e);
+      if (state.log !== ls) { toast(Logic.isNetworkError(e) ? Logic.netText(answered, 'Keine Verbindung.') + ' Bitte im Verlauf prüfen, ob die Änderung da ist.' : text, 'bad'); return; }
       ls.saving = false;
       // Vielleicht hat der Server doch gespeichert: Dann muss auch der Ausgangswert wieder gehen.
       if (Logic.isNetworkError(e)) ls.edit.unsure = true;
@@ -4454,7 +4540,7 @@
     ctx.fillText(wr.rank ? String(wr.rank.rank) : '–', px + cw / 2, py + 192);
     ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = '600 32px ' + FONT;
     ctx.fillText(wr.rank && wr.rank.total > 1 ? 'von ' + wr.rank.total : ' ', px + cw / 2, py + 244);
-    label('PUNKTE', px + cw * 1.5);
+    label(Logic.pointWord(wr.rank ? wr.rank.points : d.points).toUpperCase(), px + cw * 1.5);
     ctx.fillStyle = '#fff'; ctx.font = '800 120px ' + FONT;
     ctx.fillText(Logic.fmt(wr.rank ? wr.rank.points : d.points), px + cw * 1.5, py + 192);
     ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = '600 32px ' + FONT;
@@ -4509,7 +4595,7 @@
 
   async function openWrapped(preview, crew) {
     if (!state.group) return;
-    if (state.offline || !sb || navigator.onLine === false) { toast(crew ? 'Für euren Rückblick braucht ihr Netz.' : 'Der Rückblick braucht Netz.'); return; }
+    if (state.offline || !sb || navigator.onLine === false) { toast(Logic.netText(state, crew ? 'Für euren Rückblick braucht ihr Netz.' : 'Der Rückblick braucht Netz.')); return; }
     var now = new Date();
     var win = preview ? Logic.monthWindow(now) : Logic.wrappedWindow(now);
     if (!win) { toast('Den Rückblick gibt es am letzten Tag des Monats.'); return; }
@@ -4598,7 +4684,7 @@
 
   async function toggleStreak() {
     if (!state.group || state.group.role !== 'admin') return;
-    if (state.offline || !sb) { toast('Offline: Der Streak lässt sich nur mit Netz ändern.'); return; }
+    if (state.offline || !sb) { toast(Logic.netText(state, 'Offline: Der Streak lässt sich nur mit Netz ändern.')); return; }
     var on = !state.group.streak_on;
     var r = await sb.rpc('set_streak', { p_group: state.group.id, p_on: on });
     if (r.error) { logError('set_streak', r.error); toast(humanError(r.error), 'bad'); return; }
@@ -4611,7 +4697,7 @@
   /* ---------- Aktionen ---------- */
   function needsNet() {
     if (sb && !state.offline && navigator.onLine !== false) return false;
-    toast('Das geht nur mit Netz.', 'bad');
+    toast(Logic.netText(state, 'Das geht nur mit Netz.'), 'bad');
     return true;
   }
 
@@ -4620,6 +4706,8 @@
     var r = await sb.rpc(name, args);
     if (r.error) { logError(name, r.error); toast(humanError(r.error), 'bad'); return null; }
     if (okMsg) toast(okMsg);
+    // Erst jetzt: Ein stilles Laden während des Löschens hätte den Eintrag noch gesehen.
+    if (name === 'delete_drink') recheckRecap();
     await refreshAtCard(args.p_id);
     return r;
   }
@@ -4788,7 +4876,7 @@
       toast('Verbinde…', null, 15000);
       await leaveOffline();
       if (!state.uid) { $('toast').hidden = true; return; }
-      if (state.offline || state.stale) { toast('Keine Verbindung. Der letzte Stand bleibt.', 'bad'); return; }
+      if (state.offline || state.stale) { toast(Logic.netText(state, 'Keine Verbindung.') + ' Der letzte Stand bleibt.', 'bad'); return; }
       toast('Verbunden.', 'good', 900);
       flushQueue(false);
     },
@@ -4957,7 +5045,7 @@
     'edit-drink': function (t) { if (!needsNet()) openEdit(t.getAttribute('data-id')); },
     'zoom': function (t) {
       var c = photoCache[t.getAttribute('data-path')];
-      if (!c) { if (state.stale) toast('Das Foto braucht Netz.'); return; }
+      if (!c) { if (state.stale) toast(Logic.netText(state, 'Das Foto braucht Netz.')); return; }
       showLightbox(c.url, '', false, Logic.songFromDrink(findDrinkByPath(t.getAttribute('data-path'))), t.getAttribute('data-path'));
     },
     'feedmode': function (t) {
@@ -5207,7 +5295,7 @@
     },
     'export-csv': async function (t) {
       if (!state.group || state.group.role !== 'admin') return;
-      if (navigator.onLine === false || state.offline) { toast('Sicherung geht nur mit Internet.', 'bad'); return; }
+      if (navigator.onLine === false || state.offline) { toast(Logic.netText(state, 'Sicherung geht nur mit Internet.'), 'bad'); return; }
       t.disabled = true;
       try {
         var r = await sb.from('drinks')
@@ -5237,11 +5325,11 @@
       }
     },
     'delete-account': async function (t) {
-      if (!sb || !state.session || state.offline || navigator.onLine === false) { toast('Konto löschen geht nur mit Internet.', 'bad'); return; }
+      if (!sb || !state.session || state.offline || navigator.onLine === false) { toast(Logic.netText(state, 'Konto löschen geht nur mit Internet.'), 'bad'); return; }
       if (flushing) { toast('Es wird gerade noch etwas hochgeladen. Versuch es gleich nochmal.', 'bad'); return; }
       var typed = await ask({ title: 'Konto löschen?', text: 'Dein Konto, deine Getränke, Fotos und Standorte werden endgültig gelöscht. Gruppen, in denen du allein bist, auch. Bist du Admin, übernimmt ein anderes Mitglied.', label: 'Zur Bestätigung LÖSCHEN eintippen', ok: 'Konto löschen', danger: true });
       if (typed === null) return;
-      if (!state.session || flushing || state.offline || navigator.onLine === false) { toast('Gerade nicht möglich. Internet prüfen und nochmal versuchen.', 'bad'); return; }
+      if (!state.session || flushing || state.offline || navigator.onLine === false) { toast(Logic.netText(state, 'Gerade nicht möglich. Internet prüfen und nochmal versuchen.'), 'bad'); return; }
       var word = typed.trim().normalize('NFC').toUpperCase();
       if (word !== 'LÖSCHEN' && word !== 'LOESCHEN') { toast('Wort stimmt nicht. Nichts gelöscht.', 'bad'); return; }
       var uid = state.uid;
@@ -5364,7 +5452,7 @@
         var gname = Logic.validGroupName(new FormData(form).get('name'));
         if (!gname) { setMsg('rename-msg', 'Gruppenname: 2 bis 40 Zeichen.'); return; }
         if (gname === state.group.name) { setMsg('rename-msg', 'Das ist schon der Name.'); return; }
-        if (state.offline || !sb) { setMsg('rename-msg', 'Offline: Der Name lässt sich nur mit Netz ändern.'); return; }
+        if (state.offline || !sb) { setMsg('rename-msg', Logic.netText(state, 'Offline: Der Name lässt sich nur mit Netz ändern.')); return; }
         var rn = await sb.rpc('rename_group', { p_group: state.group.id, p_name: gname });
         if (rn.error) { logError('rename_group', rn.error); setMsg('rename-msg', humanError(rn.error)); return; }
         await loadGroups();
@@ -5469,6 +5557,7 @@
     document.addEventListener('input', onLogField);
     document.addEventListener('input', function (e) {
       if (!e.target) return;
+      if (e.target.name === 'email') mailChanged(e.target);
       if (e.target.id === 'chat-input') chatFieldChanged();
       if (e.target.id === 'song-q' && state.log) songUi(state.log).q = e.target.value;
       if (e.target.id === 'log-q' && state.log) { state.log.q = e.target.value; updateFind(); }
