@@ -653,6 +653,9 @@
     '</article>';
   }
 
+  /* Geschütztes Leerzeichen: Der Punkt bleibt am Wort davor und beginnt nie eine Zeile. */
+  function editedMark(d) { return d.edited_at ? '\u00a0· geändert' : ''; }
+
   /* ---------- Verlauf ---------- */
   function feedItem(d, state) {
     var me = d.user_id === state.uid;
@@ -663,11 +666,14 @@
     var name = d.profiles && d.profiles.display_name ? d.profiles.display_name : '?';
     var now = state.now || new Date();
     var capped = Number(d.points) < Number(d.points_raw) - 1e-9;
-    var actions = '';
+    var actions = '', gap = d.edited_at ? '\u00a0' : ' ';
     if (!me) {
       actions += flaggedByMe
         ? '<button class="icon-btn on" data-action="unflag" data-id="' + esc(d.id) + '" aria-label="Meldung zurücknehmen">' + icon('flag') + '</button>'
         : '<button class="icon-btn" data-action="flag" data-id="' + esc(d.id) + '" aria-label="Getränk anzweifeln">' + icon('flag') + '</button>';
+    }
+    if (Logic.canEdit(d, state.uid, now)) {
+      actions += '<button class="icon-btn" data-action="edit-drink" data-id="' + esc(d.id) + '" aria-label="Ändern">' + icon('edit') + '</button>';
     }
     if (Logic.canDelete(d, state.uid, now)) {
       actions += '<button class="icon-btn" data-action="delete" data-id="' + esc(d.id) + '" data-path="' + esc(d.photo_path) + '" aria-label="Löschen">' + icon('trash') + '</button>';
@@ -686,7 +692,7 @@
       '</button>' +
       '<div class="post-body">' +
         '<div class="post-row">' +
-          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + (Number(d.streak_x) > 1 ? ' · <span class="sx">Streak ×' + fmt(d.streak_x) + '</span>' : '') + (Number(d.boost_p) > 0 ? ' · <span class="sx">Booster +' + fmt(d.boost_p) + '</span>' : '') + '</span></div>' +
+          '<div class="post-drink"><b>' + esc(Logic.drinkLabel(d)) + '</b><span>' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + (Number(d.streak_x) > 1 ? ' · <span class="sx">Streak' + gap + '×' + fmt(d.streak_x) + '</span>' : '') + (Number(d.boost_p) > 0 ? ' · <span class="sx">Booster' + gap + '+' + fmt(d.boost_p) + '</span>' : '') + editedMark(d) + '</span></div>' +
           '<div class="acts">' + actions + '</div>' +
         '</div>' +
         (!disputed && flagCount ? '<div class="badge warn">' + flagCount + 'x gemeldet</div>' : '') +
@@ -797,7 +803,7 @@
         '<div class="pop-info">' +
           '<b>' + esc(name) + '</b>' +
           '<span class="pop-drink">' + esc(Logic.drinkLabel(d)) + '</span>' +
-          '<span class="pop-sub">' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol</span>' +
+          '<span class="pop-sub">' + fmt(d.abv) + ' % · ' + fmt(d.alcohol_g) + ' g Alkohol' + editedMark(d) + '</span>' +
           '<span class="pop-sub">' + esc(Logic.timeAgo(d.created_at, now)) + ' · <em class="pop-pts">+' + fmt(d.points) + ' Punkte</em></span>' +
         '</div>' +
       '</div>';
@@ -992,7 +998,7 @@
         var time = String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') + ' Uhr';
         return '<li' + (off ? ' class="off"' : '') + '>' +
           (d.photo_path ? '<button type="button" class="hist-photo" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß"><img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy"></button>' : '<span class="hist-photo">' + drinkArt(d.category) + '</span>') +
-          '<span class="hist-t"><b>' + esc(Logic.drinkLabel(d)) + '</b><small>' + time + (off ? ' · zählt nicht' : '') + '</small></span>' +
+          '<span class="hist-t"><b>' + esc(Logic.drinkLabel(d)) + '</b><small>' + time + (off ? ' · zählt nicht' : '') + editedMark(d) + '</small></span>' +
           '<span class="hist-p">' + (off ? '0' : '+' + fmt(d.points)) + '</span></li>';
       }).join('') + '</ul>';
     }).join('');
@@ -1316,13 +1322,13 @@
     }
     if (sctx && sctx.on) {
       note += st.mt > 10
-        ? '<div class="note streak">Streak ×' + fmt(st.x) + ': letztes Getränk vor ' + st.gapMin + ' Min.</div>'
-        : '<div class="note hint">Streak an: Bonus, wenn das letzte Getränk (ab 1 Punkt) höchstens 90 Min. her ist.</div>';
+        ? '<div class="note streak">Streak ×' + fmt(st.x) + ': ' + (ls.edit ? st.gapMin + ' Min. nach dem vorigen Getränk.' : 'letztes Getränk vor ' + st.gapMin + ' Min.') + '</div>'
+        : ls.edit ? '' : '<div class="note hint">Streak an: Bonus, wenn das letzte Getränk (ab 1 Punkt) höchstens 90 Min. her ist.</div>';
     }
     return '<div class="preview">' +
       '<div class="pv-pts"><b>' + fmt(res.capped ? res.points : raw) + '</b> ' + (Math.abs((res.capped ? res.points : raw) - 1) < 1e-9 ? 'Punkt' : 'Punkte') +
         (st.mt > 10 ? ' <span class="sx">×' + fmt(st.x) + '</span>' : '') + '</div>' +
-      '<div class="pv-sub muted">' + esc(ls.name || cat_label(v)) + ' · ' + fmt(g) + ' g Alkohol · Vorschau</div>' + (ctx.boost ? '<div class="boost-note">Booster ×1,5 läuft</div>' : '') + note +
+      '<div class="pv-sub muted">' + esc(ls.name || cat_label(v)) + ' · ' + fmt(g) + ' g Alkohol · Vorschau</div>' + (ctx.boost ? '<div class="boost-note">Booster ×1,5' + (ls.edit ? '' : ' läuft') + '</div>' : '') + note +
     '</div>';
   }
 
@@ -1426,7 +1432,7 @@
   }
 
   function logSaveDisabled(ls) {
-    return !ls.blob || ls.saving || !!Logic.validateDrink(logDrinkValues(ls));
+    return (ls.edit ? !ls.edit.unsure && Logic.sameDrink(ls, ls.edit.start) : !ls.blob) || ls.saving || !!Logic.validateDrink(logDrinkValues(ls));
   }
 
   function modeChips(active, noCounters) {
@@ -1617,7 +1623,7 @@
   function logPicked(ls) {
     var cat = Logic.categoryByKey(ls.category);
     return '<button type="button" id="log-picked" data-action="log-change" style="--h:' + (CAT_HUE[cat.key] || 60) + '">' + drinkArt(cat.key) +
-      '<span class="hit-t"><b>' + esc(ls.custom ? 'Eigenes Getränk' : ls.name) + '</b><small>' + (ls.custom ? 'Name, Alkohol und Menge frei' : esc(cat.label) + ' · ' + fmt(ls.abv) + ' %') + '</small></span><span class="hit-abv">Ändern</span></button>';
+      '<span class="hit-t' + (ls.edit ? ' full' : '') + '"><b>' + esc(ls.custom ? 'Eigenes Getränk' : ls.name) + '</b><small>' + (ls.custom ? 'Name, Alkohol und Menge frei' : esc(cat.label) + ' · ' + fmt(ls.abv) + ' %') + '</small></span><span class="hit-abv">' + (ls.edit ? 'Andere Sorte' : 'Ändern') + '</span></button>';
   }
 
   function logSheetView(ls, ctx) {
@@ -1663,14 +1669,17 @@
     var ask = ls.geo && ls.geo.status === 'ask';
     var geoBox = '<div class="geo" id="log-geo">' + geoLine(ls.geo) + '</div>';
 
+    var ownValues = ls.custom ? '' : '<button type="button" class="btn' + (ls.edit ? ' wide' : '') + '" data-action="log-custom" data-name="' + esc(ls.name) + '">Menge oder Alkohol ' + (ls.edit ? '' : 'selbst ') + 'eingeben</button>';
+    var title = ls.edit ? 'Getränk ändern' : 'Getränk loggen';
+
     /* Alle drei Teile stehen immer im Blatt, nur einer ist sichtbar. So bleibt das Suchfeld beim Tippen unberührt. */
     return '' +
-      '<div class="sheet-card log-card" id="log-card" data-mode="' + mode + '" role="dialog" aria-modal="true" aria-label="Getränk loggen">' +
-        '<header class="sheet-head"><h2>Getränk loggen</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
+      '<div class="sheet-card log-card" id="log-card" data-mode="' + mode + '" role="dialog" aria-modal="true" aria-label="' + title + '">' +
+        '<header class="sheet-head"><h2>' + title + '</h2><button class="icon-btn" data-action="close-sheet" aria-label="Schließen">' + icon('x') + '</button></header>' +
         '<div class="song-search log-search">' + icon('search', 'ss-ic') + '<input id="log-q" type="search" enterkeyhint="search" maxlength="40" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Getränk suchen" aria-label="Getränk suchen" aria-controls="log-hits" value="' + esc(ls.q || '') + '"></div>' +
         '<div class="sheet-body">' +
           '<div class="log-part" id="log-start"' + off('start') + '>' +
-            modeChips('drink', ctx.noCounters) +
+            (ls.edit ? '' : modeChips('drink', ctx.noCounters)) +
             quick +
             shots +
             catButtons +
@@ -1683,18 +1692,18 @@
             logPicked(ls) +
             body +
             '<div id="log-preview" aria-live="polite">' + logPreview(ls, ctx) + '</div>' +
-            '<div id="log-photo">' + logPhoto(ls) + '</div>' +
+            (ls.edit ? ownValues : '<div id="log-photo">' + logPhoto(ls) + '</div>' +
             '<div id="log-song">' + logSong(ls) + '</div>' +
             '<details class="fold more" id="log-more"' + (ls.moreOpen ? ' open' : '') + '><summary id="log-more-sum">' + esc(moreLabel(ls)) + '</summary>' +
-              (ls.custom ? '' : '<button type="button" class="btn" data-action="log-custom" data-name="' + esc(ls.name) + '">Menge oder Alkohol selbst eingeben</button>') +
+              ownValues +
               '<div id="log-geo-home">' + (ask ? '' : geoBox) + '</div>' +
-            '</details>' +
+            '</details>') +
           '</div>' +
         '</div>' +
         '<footer class="sheet-foot" id="log-foot"' + off('form') + '>' +
           '<div id="log-ask">' + (ask ? geoBox : '') + '</div>' +
           '<p class="msg" id="log-msg" role="alert"></p>' +
-          '<button id="log-save" class="btn primary wide" data-action="save-drink"' + (logSaveDisabled(ls) ? ' disabled' : '') + '>' + (ls.saving ? 'Speichere…' : 'Speichern') + '</button></footer>' +
+          '<button id="log-save" class="btn primary wide" data-action="' + (ls.edit ? 'save-edit' : 'save-drink') + '"' + (logSaveDisabled(ls) ? ' disabled' : '') + '>' + (ls.saving ? 'Speichere…' : ls.edit ? 'Änderung speichern' : 'Speichern') + '</button></footer>' +
       '</div>';
   }
 

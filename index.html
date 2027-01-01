@@ -1977,6 +1977,7 @@ h1,h2,h3{letter-spacing:-.01em}
 .post .shot-btn::after{top:0;height:auto;border-radius:inherit;background:none;box-shadow:var(--edge)}
 .post .post-body{padding:10px 8px 12px 16px;gap:6px}
 .post .post-drink b{font-size:16px}
+.post .acts{gap:8px}
 .post .acts .icon-btn{width:44px;height:44px;border-radius:50%}
 .post.pending .shot-btn{aspect-ratio:4/3}
 .shot-off{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:14px}
@@ -2414,7 +2415,7 @@ label.check input:not(.sw){border-radius:4px;outline-offset:3px}
 .hit-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
 .hit-t>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hit-t small{font-size:12px;color:var(--mut)}
-.hit.own small{white-space:normal;overflow-wrap:anywhere}
+.hit.own small,.hit-t.full>*{white-space:normal;overflow-wrap:anywhere}
 .hit-abv{flex:none;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
 #log-picked{min-height:56px;border-radius:14px;background:linear-gradient(100deg,oklch(.32 .07 var(--h,60)),var(--s1) 70%)}
 #log-picked .hit-abv{color:var(--gold);font-weight:600}

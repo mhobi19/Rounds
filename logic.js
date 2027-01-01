@@ -237,6 +237,14 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
+  /* Abend-Tag wie party_day auf dem Server: immer Berliner Zeit, egal wo das Handy steht. */
+  function berlinDay(date) {
+    var p = {};
+    new Intl.DateTimeFormat('en', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' })
+      .formatToParts(date).forEach(function (x) { p[x.type] = Number(x.value); });
+    return new Date(Date.UTC(p.year, p.month - 1, p.day - (p.hour < PARTY_DAY_CUTOFF_HOUR ? 1 : 0))).toISOString().slice(0, 10);
+  }
+
   /* Mein Weg: alles wird aus den eigenen Einträgen gezählt, nichts geschätzt. */
   var MARKS = [1, 3, 5, 10, 15, 25, 40, 60, 100, 150, 250, 400];
   function prevMonthKey(key) {
@@ -596,6 +604,31 @@
     return (now.getTime() - new Date(drink.created_at).getTime()) < DELETE_WINDOW_MIN * 60 * 1000;
   }
 
+  function canEdit(drink, userId, now) {
+    return drink.user_id === userId && drink.party_day === berlinDay(now);
+  }
+
+  function sameDrink(a, b) {
+    return a.category === b.category && String(a.name).trim() === String(b.name).trim() &&
+      Math.round(Number(a.abv) * 10) === Math.round(Number(b.abv) * 10) && Number(a.sizeMl) === Number(b.sizeMl);
+  }
+
+  /* Beim zweiten Senden derselben Werte nennt der Server keinen Grund für gekürzte Punkte. */
+  function editedText(res) {
+    var why = { alkohol: 'Alkohol-Obergrenze', punkte: 'Punkte-Limit' }[res.reason] || 'Limit';
+    return 'Geändert. Zählt jetzt ' + fmt(res.points) + (Number(res.points) === 1 ? ' Punkt' : ' Punkte') + (res.capped ? ' (' + why + ' erreicht).' : '.');
+  }
+
+  /* Vorschau beim Ändern: gerechnet wie auf dem Server, ohne den Eintrag selbst und zu seiner Uhrzeit. */
+  function editBase(drinks, drink, usage) {
+    var at = new Date(drink.created_at).getTime();
+    return {
+      lastMs: lastDrinkMs((drinks || []).filter(function (d) { return d.id !== drink.id && new Date(d.created_at).getTime() <= at; }), [], drink.user_id),
+      nowMs: at,
+      usage: { points: Math.max(0, usage.points - (Number(drink.points) || 0)), grams: Math.max(0, usage.grams - (Number(drink.alcohol_g) || 0)) }
+    };
+  }
+
   /* Drinks mit Standort nach ca. 11 m Raster bündeln (z. B. alle Getränke an einem Tisch). */
   function clusterDrinks(drinks) {
     var map = {};
@@ -767,7 +800,7 @@
     return {
       at: Number(s.at),
       drinks: asList(s.drinks).filter(function (d) { return d && d.user_id && d.party_day && d.created_at; }).map(function (d) {
-        var o = pickKeys(d, ['id', 'user_id', 'category', 'name', 'abv', 'volume_ml', 'alcohol_g', 'points', 'points_raw', 'party_day', 'photo_path', 'created_at', 'streak_x', 'boost_p']);
+        var o = pickKeys(d, ['id', 'user_id', 'category', 'name', 'abv', 'volume_ml', 'alcohol_g', 'points', 'points_raw', 'party_day', 'photo_path', 'created_at', 'streak_x', 'boost_p', 'edited_at']);
         o.profiles = personName(d);
         o.drink_flags = asList(d.drink_flags).filter(Boolean).map(function (f) { return { user_id: f.user_id }; });
         return o;
@@ -1107,7 +1140,7 @@
     }
   }
 
-  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Dieser Rang|Diesen Rang|Erst der Rang|Zu wenig Credits|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
+  var KNOWN_MSG = /^(Unbekannter Zähler|Nichts zum Rückgängigmachen|Zu viele Einträge|Nicht angemeldet|Dieser Rang|Diesen Rang|Erst der Rang|Zu wenig Credits|Du bist nicht|Du kannst dich nicht|Der Admin kann|Die Gruppe ist voll|Diese Person|Eigene Getränke|Foto fehlt|Foto konnte nicht|Getränk nicht|Gruppenname|Kein Zugriff|Löschen geht|Ändern geht|Menge ungültig|Menge zu groß|Song ungültig|Song braucht|Nachricht|Zu viele Nachrichten|Name des Getränks|Nur (der )?Admins?|Streak: |Punkte-Limit|Alkohol-Obergrenze|Alkoholgehalt ungültig|Code unbekannt|Datum ungültig|Standort ungültig|Unbekannte Kategorie|Zu viele falsche Codes|Profil nicht gefunden)/;
 
   function knownServerMessage(m) {
     return KNOWN_MSG.test(String(m == null ? '' : m));
@@ -1313,6 +1346,7 @@
     colorFor: colorFor,
     initial: initial,
     canDelete: canDelete,
+    berlinDay: berlinDay, canEdit: canEdit, sameDrink: sameDrink, editBase: editBase, editedText: editedText,
     clusterDrinks: clusterDrinks
   };
 });

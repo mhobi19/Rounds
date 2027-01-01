@@ -2,6 +2,11 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 88, date: '1. Januar', title: 'Getränk ändern', items: [
+      'Falsch eingetragen? Mit dem Stift im Verlauf änderst du Sorte und Menge, bis 6 Uhr morgens.',
+      'Foto, Uhrzeit, Ort und Song bleiben. Die Punkte werden neu gerechnet.',
+      'Deine Gruppe sieht am Eintrag „geändert“.',
+      'Beim Löschen steht jetzt dabei, um welches Getränk es geht.'] },
     { v: 87, date: '1. Januar', title: 'Neues Aussehen', items: [
       'Karten, Knöpfe und Fenster wirken jetzt wie Glas, mit mehr Tiefe und Schatten.',
       'Platz 1 und „Dein Abend“ fallen stärker auf.',
