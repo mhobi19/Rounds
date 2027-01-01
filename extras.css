@@ -34,18 +34,19 @@
 .seller{display:flex;align-items:center;gap:10px}
 .seller .mz-slot{width:96px;flex:none}
 .seller .mz{width:100%;margin:0}
-.seller p{margin:0;font-size:14px;background:var(--s2);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 12px}
+.seller p{margin:0;font-size:14px;background:var(--card);box-shadow:var(--edge),var(--drop-1);border-radius:14px 14px 14px 4px;padding:11px 13px}
 .sx-sec{border-top:1px solid var(--line);padding-top:8px}
 .sx-row{display:flex;gap:14px;align-items:center}
 .sx-row small{display:block;font-size:12px;color:var(--mut)}
 .sx-big{font-size:32px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
 .sx-on{margin:0;color:var(--gold);font-weight:600}
 .loot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:8px}
-.loot-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border:1px solid var(--line);border-radius:12px;text-align:center}
+.loot-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:11px 7px;background:var(--fill);box-shadow:var(--edge);border-radius:12px;text-align:center}
 .loot-item b{font-size:12px}
 .loot-item small{font-size:11px;color:var(--mut)}
-.loot-item.on{border-color:var(--gold)}
-.loot-item.locked{opacity:.4}
+.loot-item.on{background:var(--sel);box-shadow:inset 0 0 0 1.5px var(--gold)}
+.loot-item.locked{background:var(--well);box-shadow:var(--press)}
+.loot-item.locked>:first-child{opacity:.45}
 .loot-item .btn{min-height:36px;padding:4px 10px;font-size:13px}
 .deckel{width:52px;height:52px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:#e9d9c0}
 .deckel .rim{fill:#3a1c28;stroke:#7c5a4a;stroke-width:2.5}
@@ -69,13 +70,13 @@
   linear-gradient(#f0b85a,#f0b85a) right bottom/28px 6px,linear-gradient(#f0b85a,#f0b85a) right bottom/6px 28px;background-repeat:no-repeat}
 
 /* Kartenfarben: eigene Zeile in der Rangliste */
-.sk-c_bordeaux{--cc:oklch(.4 .12 15 / .55)}
+.sk-c_bordeaux{--cc:oklch(.43 .15 15 / .65)}
 .sk-c_kobalt{--cc:oklch(.45 .15 262 / .5)}
 .sk-c_tanne{--cc:oklch(.45 .08 160 / .55)}
 .sk-c_streifen{--cc:repeating-linear-gradient(90deg,oklch(.75 .02 60 / .16) 0 1px,transparent 1px 9px)}
 .sk-c_kupfer{--cc:linear-gradient(100deg,oklch(.55 .11 50 / .65),oklch(.4 .08 30 / .2))}
 .sk-c_gold{--cc:linear-gradient(100deg,oklch(.75 .12 80 / .55),oklch(.55 .09 70 / .15) 55%,oklch(.82 .11 90 / .45))}
-#view .board .row[class*="sk-c_"]{background:var(--cc);border-radius:14px;margin:4px -8px;padding:10px 8px;border-bottom-color:transparent}
+#view .board .row[class*="sk-c_"]{background:var(--cc);border-radius:14px;margin:4px -8px;padding:10px 8px;border-bottom-color:transparent;box-shadow:var(--edge)}
 .pod[class*="sk-c_"] .pod-step{background:var(--cc)}
 .swatch.sw-card{background:var(--cc)}
 
@@ -97,4 +98,7 @@
   .rv-crate{display:none}
   .rv-item{animation:none;opacity:1}
 }
-#view .podium .pod[class*="sk-c_"]{background:var(--cc);border-radius:14px}
+#view .podium .pod[class*="sk-c_"]{background:var(--cc)}
+/* Gold ist rechts zu hell für die kleine Schrift, deshalb unten leicht abgedunkelt */
+#view .podium .pod.p1.sk-c_gold{background:linear-gradient(180deg,transparent 35%,rgba(20,8,10,.28) 50%),var(--cc)}
+#view .podium .pod:not(.p1)[class*="sk-c_"]{border-radius:14px;box-shadow:var(--edge),var(--drop-1)}

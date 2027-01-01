@@ -2,6 +2,10 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 87, date: '1. Januar', title: 'Neues Aussehen', items: [
+      'Karten, Knöpfe und Fenster wirken jetzt wie Glas, mit mehr Tiefe und Schatten.',
+      'Platz 1 und „Dein Abend“ fallen stärker auf.',
+      'Alles ist am gewohnten Platz geblieben.'] },
     { v: 86, date: '1. Januar', title: 'Aufgeräumt', items: [
       'Aufräumarbeiten im Hintergrund. Für dich ändert sich nichts.'] },
     { v: 85, date: '1. Januar', title: 'Rangliste bleibt stehen', items: [

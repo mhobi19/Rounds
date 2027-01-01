@@ -526,9 +526,10 @@
     html += '<section class="sec"><h3>Die ganze Gruppe</h3>' +
       (g.count
         ? '<div class="tiles three">' + tile('Getränke', String(g.count)) + tile('Punkte', fmt(g.points)) + tile('Alkohol', fmt(g.grams), ' g') + '</div>' +
+          '<div class="recs">' +
           (st.records.mostDrinks ? '<p class="rec"><span class="muted">Meiste Getränke an einem Abend</span><b>' + esc(nameOf(state, st.records.mostDrinks.user_id)) + ': ' + st.records.mostDrinks.count + '</b><span class="muted">am ' + esc(shortDay(st.records.mostDrinks.day)) + '</span></p>' : '') +
           (st.records.mostPoints ? '<p class="rec"><span class="muted">Meiste Punkte an einem Abend</span><b>' + esc(nameOf(state, st.records.mostPoints.user_id)) + ': ' + esc(fmt(st.records.mostPoints.points)) + '</b><span class="muted">am ' + esc(shortDay(st.records.mostPoints.day)) + '</span></p>' : '') +
-          (g.favorite ? '<p class="rec"><span class="muted">Beliebtestes Getränk</span><b>' + esc(g.favorite.name) + '</b><span class="muted">' + g.favorite.count + 'x</span></p>' : '')
+          (g.favorite ? '<p class="rec"><span class="muted">Beliebtestes Getränk</span><b>' + esc(g.favorite.name) + '</b><span class="muted">' + g.favorite.count + 'x</span></p>' : '') + '</div>'
         : '<p class="muted">In diesem Zeitraum gibt es noch keine Getränke.</p>') +
       '</section>';
     html += badgesView(Logic.computeBadges(state.statsDrinks, state.uid, (state.members || []).length || 1, state.now || new Date()));
@@ -1128,8 +1129,8 @@
     for (var t = 1; t <= 4; t++) {
       html += '<section class="cr-tier"><h3>Stufe ' + Logic.TIER_ROMAN[t - 1] + ' <small>' + esc(Logic.TIER_NAMES[t - 1]) + '</small></h3><div class="cr-grid">';
       Logic.RANKS.filter(function (r) { return r.tier === t; }).forEach(function (r) {
-        var have = !!owned[r.id], on = c.equipped === r.id;
-        html += '<div class="rk-card t' + t + (on ? ' on' : '') + (have ? '' : ' locked') + '">' +
+        var have = !!owned[r.id], on = c.equipped === r.id, buy = !have && nx && nx.id === r.id && price[r.id] && bal >= price[r.id];
+        html += '<div class="rk-card t' + t + (on ? ' on' : '') + (have ? '' : buy ? ' buy' : ' locked') + '">' +
           '<button type="button" class="rk-look" data-action="rank-preview" data-id="' + esc(r.id) + '" aria-label="' + esc('Animation für ' + r.name + ' ansehen') + '">' + rankSvg(r.id, true) + '</button>' +
           '<b>' + esc(r.name) + '</b><span>' + (have ? (on ? 'Aktiv' : 'Im Besitz') : Logic.money(price[r.id] || 0)) + '</span>' +
           (have
@@ -1445,7 +1446,7 @@
       return '<div class="cnt">' +
         '<span class="cnt-ic">' + icon(k.key) + '</span>' +
         '<div class="cnt-t"><b>' + esc(k.label) + '</b><small>' + esc(sub) + '</small>' +
-          '<small>Heute ' + (sum.today[k.key] || 0) + ' · Gesamt ' + (sum.total[k.key] || 0) + '</small></div>' +
+          '<small>Heute&nbsp;' + (sum.today[k.key] || 0) + ' · Gesamt&nbsp;' + (sum.total[k.key] || 0) + '</small></div>' +
         '<div class="cnt-b">' +
           (k.photo ? '<button type="button" class="icon-btn" data-action="counter-photo" data-kind="' + esc(k.key) + '" aria-label="' + esc(k.label) + ' mit Foto zählen"' + dis + '>' + icon('camera') + '</button>' : '') +
           '<button type="button" class="icon-btn" data-action="counter-undo" data-kind="' + esc(k.key) + '" aria-label="Letzte(n) ' + esc(k.label) + ' zurücknehmen"' + dis + '>' + icon('minus') + '</button>' +
