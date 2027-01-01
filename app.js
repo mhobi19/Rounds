@@ -17,7 +17,8 @@
   var sb = null;
   var state = {
     session: null, uid: null, profile: null,
-    groups: [], group: null, members: [], drinks: [], board: [], mapDrinks: [],
+    groups: [], group: null, members: [], drinks: [], board: [], boards: {}, mapDrinks: [],
+    loadedGroup: null, loadedAt: null, stale: false,
     today: { points: 0, grams: 0, count: 0 },
     tab: 'rank', period: 'heute', mapPeriod: 'woche', ranks: {}, credit: null, creditErr: null, creditBusy: false,
     now: new Date(), authMode: 'login', log: null, loadToken: 0, prefs: null, adminOpen: false, manageOpen: false, gsheet: null,
@@ -194,7 +195,7 @@
       });
       sb.auth.onAuthStateChange(function (event, session) {
         state.session = session;
-        if (event === 'SIGNED_OUT') { clearCache(); setTimeout(showAuth, 0); }
+        if (event === 'SIGNED_OUT') { forgetAccount(); setTimeout(showAuth, 0); }
       });
     }
     var rec = readRecoveryLink();
@@ -220,10 +221,16 @@
     window.addEventListener('appinstalled', function () { deferredInstall = null; dismissInstall(); if (state.group) render(true); });
     window.addEventListener('online', function () {
       if (state.offline) leaveOffline().then(function () { flushQueue(false); });
-      else flushQueue(false);
+      else {
+        if (state.session && state.group && !state.log) refreshGroupData(true);
+        flushQueue(false);
+      }
     });
+    window.addEventListener('offline', function () { if (state.uid && state.group) fallBack(); });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && state.pending.length) { if (state.offline) leaveOffline(); else flushQueue(false); }
+      if (document.hidden) return;
+      if (state.offline) { render(true); if (navigator.onLine !== false) leaveOffline(); }
+      else if (state.pending.length) flushQueue(false);
     });
     $('boot').hidden = true;
     setInterval(function () {
@@ -231,7 +238,11 @@
       refreshGroupData(true);
     }, REFRESH_MS);
     setInterval(function () {
-      if (state.offline) { if (!document.hidden && navigator.onLine !== false) leaveOffline(); }
+      if (state.offline) {
+        if (document.hidden) return;
+        render(true);
+        if (navigator.onLine !== false) leaveOffline();
+      }
       else if (state.pending.some(function (i) { return !i.failed; })) flushQueue(false);
     }, 45000);
   }
@@ -256,7 +267,7 @@
       try {
         state.session = await readSession();
         if (state.session) await enterApp();
-        else showAuth();
+        else { clearCache(); showAuth(); }
         return;
       } catch (e) {
         if (attempt >= 2 || navigator.onLine === false || !Logic.isNetworkError(e)) throw e;
@@ -432,16 +443,23 @@
   }
 
   async function enterApp() {
-    state.uid = state.session.user.id;
+    var uid = state.session.user.id;
+    if (state.uid !== uid) resetGroup();
+    var known = readCache();
+    if (known && known.uid !== uid) clearCache();
+    state.uid = uid;
     var p = await withTimeout(sb.from('profiles').select('id,display_name').eq('id', state.uid).maybeSingle(), CONNECT_MS);
-    if (p.error) throw p.error;
+    if (state.uid !== uid) return;
+    if (p.error) throw loadError(p);
     if (!p.data) throw new Error('Profil nicht gefunden. Prüfe, ob schema.sql komplett gelaufen ist.');
     state.profile = p.data;
     await withTimeout(loadGroups(), CONNECT_MS);
+    if (state.uid !== uid) return;
+    state.offline = false;
     var saved = null;
     try { saved = localStorage.getItem('runde_group'); } catch (e) { logError('localStorage lesen', e); }
     state.group = state.groups.filter(function (g) { return g.id === saved; })[0] || state.groups[0] || null;
-    state.tab = 'rank';
+    if ($('screen-app').hidden) state.tab = 'rank';
     $('screen-auth').hidden = true;
     $('screen-app').hidden = false;
     renderGroupSelect();
@@ -452,14 +470,19 @@
     flushQueue(false);
   }
 
+  /* Server kurz gestört (5xx) gilt wie kein Netz: Anmeldung und Stand bleiben. */
+  function loadError(r) { return r.status >= 500 ? new Error('offline') : r.error; }
+
   async function loadGroups() {
+    var uid = state.uid;
     var cols = 'id,name,invite_code,daily_limit,alcohol_limit_g,streak_on';
     var r = await sb.from('group_members').select('role,groups(' + cols + ',image_path)').eq('user_id', state.uid);
     if (r.error && /image_path/.test(String(r.error.message))) {
       logError('Gruppenbild: migration_paket47.sql fehlt', r.error);
       r = await sb.from('group_members').select('role,groups(' + cols + ')').eq('user_id', state.uid);
     }
-    if (r.error) throw r.error;
+    if (r.error) throw loadError(r);
+    if (state.uid !== uid) return;
     state.groups = (r.data || []).filter(function (x) { return x.groups; }).map(function (x) {
       var g = x.groups;
       return { id: g.id, name: g.name, invite_code: g.invite_code, daily_limit: g.daily_limit, alcohol_limit_g: g.alcohol_limit_g, streak_on: !!g.streak_on, image_path: g.image_path || null, role: x.role };
@@ -469,6 +492,7 @@
       state.group = state.groups.filter(function (g) { return g.id === state.group.id; })[0] || null;
     }
     saveCache();
+    purgeStands(state.groups);
   }
 
   function saveCache() {
@@ -489,6 +513,87 @@
 
   function clearCache() {
     try { localStorage.removeItem(CACHE_KEY); } catch (e) { logError('Cache löschen', e); }
+    purgeStands([]);
+  }
+
+  /* ---------- Letzter Stand je Gruppe für ohne Netz ---------- */
+  /* localStorage wie runde_cache: Schreiben ist synchron, nach dem Abmelden läuft also nichts nach. */
+  var STAND_PREFIX = 'runde_stand_';
+
+  function standKey(gid) { return STAND_PREFIX + state.uid + '_' + gid; }
+
+  function purgeStands(groups) {
+    var keep = groups.map(function (g) { return standKey(g.id); });
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf(STAND_PREFIX) === 0 && keep.indexOf(k) === -1) localStorage.removeItem(k);
+      });
+    } catch (e) { logError('Stand löschen', e); }
+  }
+
+  function readStand(gid) {
+    try { return Logic.parseStand(localStorage.getItem(standKey(gid))); }
+    catch (e) { logError('Stand lesen', e); return null; }
+  }
+
+  function saveStand() {
+    if (!state.uid || !state.group || state.loadedGroup !== state.group.id || !state.loadedAt) return;
+    try {
+      localStorage.setItem(standKey(state.group.id), JSON.stringify(Logic.packStand({
+        at: state.loadedAt, drinks: state.drinks, members: state.members, boards: state.boards, today: state.today,
+        days: state.feed && state.feed.gid === state.group.id ? state.feed.days : []
+      })));
+    } catch (e) { logError('Stand speichern', e); }
+  }
+
+  /* Kein frischer Stand zu bekommen: Geladenes bleibt stehen, sonst gilt der gespeicherte Stand. */
+  function showStand() {
+    if (!state.group) return;
+    var gid = state.group.id;
+    state.stale = true;
+    if (state.loadedGroup === gid) return;
+    var s = readStand(gid);
+    state.loadedGroup = gid;
+    state.loadedAt = s ? s.at : null;
+    state.drinks = s ? s.drinks : null;
+    state.members = s ? s.members : [];
+    state.boards = s ? s.boards : {};
+    state.today = (s && s.today) || { points: 0, grams: 0, count: 0 };
+    state.feed = s ? { gid: gid, days: s.days, open: {} } : null;
+  }
+
+  function fallBack() {
+    var known = !!state.group && state.loadedGroup === state.group.id;
+    showStand();
+    render(known);
+  }
+
+  /* Vor jeder Anzeige: Rangliste passend zum Zeitraum, „heute“ nie von einem früheren Abend. */
+  function syncStand() {
+    state.now = new Date();
+    if (state.today.day && state.today.day !== Logic.partyDay(state.now)) state.today = { points: 0, grams: 0, count: 0 };
+    var b = Logic.standBoard(state.boards, state.period, state.now);
+    state.board = b ? b.rows : null;
+    state.boardAt = b ? b.at : null;
+  }
+
+  function resetGroup() {
+    state.members = []; state.drinks = []; state.board = []; state.boards = {}; state.mapDrinks = [];
+    state.feed = null; state.loadedGroup = null; state.loadedAt = null; state.stale = false;
+    state.statsDrinks = null; state.statsError = null;
+    state.galDrinks = null; state.galMemories = null; state.galDay = null; state.galError = null;
+    state.today = { points: 0, grams: 0, count: 0 };
+    state.unread = 0;
+    state.lastMsg = null;
+  }
+
+  function forgetAccount() {
+    state.loadToken++;
+    state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = [];
+    state.offline = false; state.night = null; state.credit = null; state.ranks = {}; state.extras = {};
+    resetGroup();
+    clearCache();
+    $('view').innerHTML = '';
   }
 
   async function enterOffline(c) {
@@ -500,6 +605,7 @@
     state.group = state.groups.filter(function (g) { return g.id === saved; })[0] || state.groups[0] || null;
     state.tab = 'rank';
     state.offline = true;
+    showStand();
     $('screen-auth').hidden = true;
     $('screen-app').hidden = false;
     renderGroupSelect();
@@ -512,14 +618,17 @@
     if (!sb) { state.offline = true; return; }
     if (reconnecting) return;
     reconnecting = true;
+    var token = state.loadToken;
     try {
-      state.session = await readSession();
-      state.offline = false;
-      if (!state.session) { showAuth(); return; }
+      var session = await readSession();
+      // Inzwischen abgemeldet: die alte Sitzung nicht wieder aufnehmen.
+      if (token !== state.loadToken) return;
+      state.session = session;
+      if (!state.session) { forgetAccount(); showAuth(); return; }
       await enterApp();
     } catch (e) {
       logError('Wieder online', e);
-      state.offline = true;
+      if (state.uid) state.offline = true;
     } finally {
       reconnecting = false;
     }
@@ -531,7 +640,21 @@
     try { list = await window.RundeQueue.all(); } catch (e) { logError('Warteschlange lesen', e); }
     (state.pending || []).forEach(function (i) { if (i.thumb) URL.revokeObjectURL(i.thumb); });
     state.pending = list.filter(function (i) { return i.userId === state.uid; }).map(function (i) {
-      return { id: i.id, groupId: i.groupId, drink: i.drink, takenAt: i.takenAt || null, failed: i.failed || null, thumb: i.blob ? URL.createObjectURL(i.blob) : null };
+      return { id: i.id, userId: i.userId, groupId: i.groupId, partyDay: i.partyDay, path: i.path, drink: i.drink, takenAt: i.takenAt || null, failed: i.failed || null, thumb: i.blob ? URL.createObjectURL(i.blob) : null };
+    });
+  }
+
+  function dropPending(items) {
+    items.forEach(function (i) { if (i.thumb) URL.revokeObjectURL(i.thumb); });
+    state.pending = state.pending.filter(function (i) { return items.indexOf(i) === -1; });
+  }
+
+  /* Ging nur die Antwort verloren, steht das Getränk schon auf dem Server: dann wartet es nicht mehr. */
+  function settleSent(rows) {
+    var done = Logic.sentPending(state.pending, rows);
+    dropPending(done);
+    done.forEach(function (i) {
+      window.RundeQueue.remove(i.id).catch(function (e) { logError('Warteschlange aufräumen', e); });
     });
   }
 
@@ -571,6 +694,7 @@
 
   async function flushQueue(manual) {
     flushCounters();
+    if (manual && state.offline) { toast('Noch kein Netz.', 'bad'); return; }
     if (flushing || !sb || !state.session || state.offline) return;
     if (navigator.onLine === false) { if (manual) toast('Noch kein Netz.', 'bad'); return; }
     flushing = true;
@@ -581,13 +705,17 @@
         var item = list[i];
         if (item.userId !== state.uid || item.failed) continue;
         try {
+          // Ohne gültige Anmeldung würde der Server ablehnen und das Getränk bliebe als Fehler liegen.
+          if (!(await readSession())) break;
           var res = await sendDrink(item);
+          dropPending(state.pending.filter(function (p) { return p.id === item.id; }));
           await window.RundeQueue.remove(item.id);
           sent++;
           pts += Number(res.points) || 0;
           if (res.capped) capped++;
         } catch (e) {
           if (Logic.isNetworkError(e)) { logError('Warteschlange: kein Netz', e); break; }
+          if (state.uid !== item.userId) break;
           if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
             logError('Warteschlange: Datenbank-Update fehlt', e);
             if (manual) toast('Die Datenbank ist noch nicht aktualisiert (migration_paket3.sql). Das Getränk bleibt gespeichert.', 'bad', 6000);
@@ -824,20 +952,21 @@
   }
 
   async function tonightGrams() {
+    syncStand();
     var day = Logic.partyDay(new Date());
     var g = null;
     if (!state.offline && sb) {
       try {
-        var r = await sb.from('drinks').select('alcohol_g,party_day,user_id').eq('user_id', state.uid).eq('party_day', day);
+        // Ohne gültige Anmeldung käme eine leere Antwort und damit ein zu niedriger Wert.
+        if (!(await readSession())) throw new Error('offline');
+        var r = await withTimeout(sb.from('drinks').select('alcohol_g,party_day,user_id,photo_path').eq('user_id', state.uid).eq('party_day', day), CONNECT_MS);
         if (r.error) throw r.error;
+        settleSent(r.data);
         g = Logic.usageToday(r.data || [], state.uid, day).grams;
       } catch (e) { logError('Heimweg-Check: Alkohol heute', e); }
     }
     if (g == null) g = state.today ? state.today.grams : 0;
-    (state.pending || []).forEach(function (i) {
-      if (i.userId === state.uid && i.partyDay === day && !i.failed) g += Logic.alcoholGrams(i.drink.abv, i.drink.volume_ml);
-    });
-    return Math.round(g * 10) / 10;
+    return Math.round((g + Logic.pendingGrams(state.pending, state.uid, day)) * 10) / 10;
   }
 
   function showHeimweg(grams, level) {
@@ -1036,13 +1165,9 @@
     if (!g) return;
     state.group = g;
     try { localStorage.setItem('runde_group', g.id); } catch (e) { logError('localStorage schreiben', e); }
-    state.members = []; state.drinks = []; state.board = []; state.mapDrinks = [];
-    state.statsDrinks = null; state.statsError = null;
-    state.galDrinks = null; state.galMemories = null; state.galDay = null; state.galError = null;
-    state.today = { points: 0, grams: 0, count: 0 };
+    resetGroup();
     if (state.chat) closeSheet();
-    state.unread = 0;
-    state.lastMsg = null;
+    if (state.offline) showStand();
     renderGroupSelect();
     render(false);
     await refreshGroupData(false);
@@ -1182,9 +1307,11 @@
     if (state.offline) return;
     if (!state.group) { render(false); return; }
     var token = ++state.loadToken;
-    var gid = state.group.id;
+    var gid = state.group.id, uid = state.uid, period = state.period;
     var now = new Date();
     var day = Logic.partyDay(now);
+    // Totes Netz meldet sich oft lange nicht: bis dahin den letzten Stand zeigen.
+    var slow = setTimeout(function () { if (token === state.loadToken) fallBack(); }, CONNECT_MS);
     var mapFrom = Logic.periodStart(state.mapPeriod, now);
     var mapQuery = sb.from('drinks').select(DRINK_COLS).eq('group_id', gid).not('lat', 'is', null)
       .order('created_at', { ascending: false }).limit(500);
@@ -1193,7 +1320,7 @@
       var res = await Promise.all([
         sb.from('group_members').select('user_id,role,profiles!group_members_user_id_fkey(display_name)').eq('group_id', gid),
         sb.from('drinks').select(DRINK_COLS).eq('group_id', gid).order('created_at', { ascending: false }).limit(60),
-        sb.rpc('leaderboard', { p_group: gid, p_from: Logic.periodStart(state.period, now) }),
+        sb.rpc('leaderboard', { p_group: gid, p_from: Logic.periodStart(period, now) }),
         mapQuery,
         sb.from('drinks').select('points,alcohol_g,party_day,user_id').eq('group_id', gid).eq('user_id', state.uid).eq('party_day', day),
         sb.rpc('group_ranks', { p_group: gid }),
@@ -1202,11 +1329,19 @@
       ]);
       for (var i = 0; i < 5; i++) { if (res[i].error) throw res[i].error; }
       if (token !== state.loadToken || !state.group || state.group.id !== gid) return;
-      state.members = res[0].data || [];
+      if (!(res[0].data || []).some(function (m) { return m.user_id === uid; })) { await leftGroup(gid); return; }
+      var first = state.loadedGroup !== gid, wasStale = state.stale;
+      if (first) { var old = readStand(gid); state.boards = old ? old.boards : {}; }
+      state.loadedGroup = gid;
+      state.loadedAt = now.getTime();
+      state.stale = false;
+      state.members = res[0].data;
       state.drinks = res[1].data || [];
-      state.board = res[2].data || [];
+      state.boards[period] = { from: Logic.periodStart(period, now), at: now.getTime(), rows: res[2].data || [] };
       state.mapDrinks = res[3].data || [];
-      state.today = Logic.usageToday(res[4].data || [], state.uid, day);
+      setToday(res[4].data, day);
+      settleSent(state.drinks);
+      saveStand();
       state.ranks = {};
       if (res[5].error) { logError('Ränge laden', res[5].error); } else { (res[5].data || []).forEach(function (x) { state.ranks[x.user_id] = x.rank_id; }); }
       state.extras = {};
@@ -1214,10 +1349,8 @@
       if (res[7].error) { logError('Promille: Getränke laden', res[7].error); state.night = []; } else { state.night = res[7].data || []; }
       if (state.usageAsked !== state.uid) { state.usageAsked = state.uid; initUsage().catch(function (e) { logError('Nutzung laden', e); }); }
       if (state.creditAsked !== state.uid) { state.creditAsked = state.uid; loadCredit().catch(function (e) { logError('Credits laden', e); }); }
-      state.now = now;
       loadGroupImage().catch(function (e) { logError('Gruppenbild', e); });
-      var first = state.loadedGroup !== gid;
-      state.loadedGroup = gid;
+      loadOtherBoards(first || wasStale).catch(function (e) { logError('Andere Zeiträume', e); });
       loadFeedDays(gid).catch(function (e) { logError('Verlauf: ältere Abende', e); });
       render(!!soft && !first);
       checkUnread().catch(function (e) { logError('Chat: ungelesen', e); });
@@ -1228,22 +1361,62 @@
     } catch (e) {
       logError('Daten laden', e);
       if (!soft) toast(humanError(e), 'bad');
-      if (token === state.loadToken && state.loadedGroup !== gid) { state.loadedGroup = gid; render(false); }
+      if (token === state.loadToken) fallBack();
+    } finally {
+      clearTimeout(slow);
     }
+  }
+
+  function setToday(rows, day) {
+    state.today = Logic.usageToday(rows || [], state.uid, day);
+    state.today.day = day;
+  }
+
+  /* Entfernt oder Gruppe gelöscht. Ohne gültige Anmeldung kommt dieselbe leere Antwort, deshalb erst prüfen. */
+  async function leftGroup(gid) {
+    var uid = state.uid;
+    if (!(await readSession())) throw new Error('offline');
+    await loadGroups();
+    if (state.uid !== uid) return;
+    if (state.group && state.group.id === gid) throw new Error('Mitglieder nicht geladen');
+    // Inzwischen eine andere Gruppe gewählt: nur die Auswahl auffrischen.
+    if (state.group) { renderGroupSelect(); return; }
+    resetGroup();
+    state.group = state.groups[0] || null;
+    renderGroupSelect();
+    render(false);
+    toast('Du bist nicht mehr in dieser Gruppe.');
+    await refreshGroupData(false);
+  }
+
+  /* Die übrigen Zeiträume einmal je Gruppe mitladen, damit ohne Netz jeder umschaltbar ist. Danach nur, was fehlt oder abgelaufen ist. */
+  async function loadOtherBoards(all) {
+    var uid = state.uid, gid = state.group.id, now = new Date();
+    await Promise.all(['heute', 'woche', 'monat', 'gesamt'].filter(function (p) {
+      return p !== state.period && (all || !Logic.standBoard(state.boards, p, now));
+    }).map(async function (p) {
+      var from = Logic.periodStart(p, now);
+      var r = await sb.rpc('leaderboard', { p_group: gid, p_from: from });
+      if (r.error) throw r.error;
+      if (state.uid !== uid || !state.group || state.group.id !== gid) return;
+      state.boards[p] = { from: from, at: now.getTime(), rows: r.data || [] };
+      saveStand();
+    }));
   }
 
   /* Ältere Abende: erst nur Datum und Anzahl, Fotos beim Antippen */
   async function loadFeedDays(gid) {
-    var count = {};
+    var count = {}, uid = state.uid;
     for (var from = 0; from < 20000; from += 1000) {
       var r = await sb.from('drinks').select('party_day').eq('group_id', gid).order('party_day', { ascending: false }).order('id').range(from, from + 999);
       if (r.error) throw r.error;
       (r.data || []).forEach(function (x) { count[x.party_day] = (count[x.party_day] || 0) + 1; });
       if ((r.data || []).length < 1000) break;
     }
-    if (!state.group || state.group.id !== gid) return;
+    if (state.uid !== uid || !state.group || state.group.id !== gid) return;
     var open = state.feed && state.feed.gid === gid ? state.feed.open : {};
     state.feed = { gid: gid, days: Object.keys(count).sort().reverse().map(function (d) { return { day: d, n: count[d] }; }), open: open };
+    saveStand();
     await Promise.all(Object.keys(open).map(loadFeedDay));
     if (state.tab === 'feed' && state.feedMode !== 'gallery') render(true);
   }
@@ -1259,28 +1432,37 @@
     var feed = state.feed;
     if (!feed) return;
     if (day in feed.open) { delete feed.open[day]; render(true); return; }
-    feed.open[day] = null;
+    var hit = feed.days.filter(function (x) { return x.day === day; })[0];
+    var kept = Logic.standDay(state.drinks, day, hit ? hit.n : Infinity);
+    if (state.offline && !kept) { toast('Dieser Abend braucht Netz.'); return; }
+    feed.open[day] = kept;
     render(true);
+    if (state.offline) return;
     try { await loadFeedDay(day); } catch (e) {
       logError('Abend laden', e);
-      delete state.feed.open[day];
-      toast(humanError(e), 'bad');
+      if (!kept) { delete feed.open[day]; toast(humanError(e), 'bad'); }
     }
     if (state.tab === 'feed') render(true);
   }
 
   async function loadBoard() {
-    if (!state.group) return;
-    var gid = state.group.id;
-    var r = await sb.rpc('leaderboard', { p_group: gid, p_from: Logic.periodStart(state.period, new Date()) });
-    if (r.error) { logError('Rangliste', r.error); toast(humanError(r.error), 'bad'); return; }
-    if (!state.group || state.group.id !== gid) return;
-    state.board = r.data || [];
-    render(false);
+    if (!state.group || state.offline || !sb) return;
+    if (state.stale) return refreshGroupData(true);
+    var gid = state.group.id, uid = state.uid, period = state.period, now = new Date(), from = Logic.periodStart(period, now);
+    var current = function () { return state.uid === uid && !!state.group && state.group.id === gid; };
+    var slow = setTimeout(function () { if (current()) fallBack(); }, CONNECT_MS);
+    var r = await sb.rpc('leaderboard', { p_group: gid, p_from: from });
+    clearTimeout(slow);
+    if (!current()) return;
+    if (r.error) { logError('Rangliste', r.error); toast(humanError(r.error), 'bad'); fallBack(); return; }
+    state.boards[period] = { from: from, at: now.getTime(), rows: r.data || [] };
+    saveStand();
+    if (state.period === period) render(false);
   }
 
   async function loadMapData() {
     if (!state.group) return;
+    if (state.offline || !sb) { render(false); return; }
     var gid = state.group.id;
     var from = Logic.periodStart(state.mapPeriod, new Date());
     var q = sb.from('drinks').select(DRINK_COLS).eq('group_id', gid).not('lat', 'is', null)
@@ -1301,7 +1483,7 @@
     var r = await sb.from('drinks').select('points,alcohol_g,party_day,user_id')
       .eq('group_id', state.group.id).eq('user_id', state.uid).eq('party_day', day);
     if (r.error) { logError('Heute geladen', r.error); return; }
-    state.today = Logic.usageToday(r.data || [], state.uid, day);
+    setToday(r.data, day);
   }
 
   /* ---------- Anzeige ---------- */
@@ -1483,6 +1665,7 @@
     requestAnimationFrame(step);
   }
 
+  var shownBar = '';
   function render(soft) {
     var view = $('view');
     refreshInstall();
@@ -1519,7 +1702,10 @@
     view.classList.remove('map-enter');
     leaveMap();
     view.classList.remove('flush');
-    if (soft && (state.tab === 'group' || state.tab === 'admin')) return;
+    // Die Gruppen-Seite bleibt beim stillen Auffrischen stehen, außer der Netz-Hinweis ändert sich.
+    var bar = Views.pendingBar(state), sameBar = bar === shownBar;
+    if (soft && (state.tab === 'admin' || (state.tab === 'group' && sameBar))) return;
+    shownBar = bar;
     var scroll = view.scrollTop;
     var previousSegments = soft ? null : captureSegPositions(view);
     var html = tabHtml(state.tab);
@@ -1778,7 +1964,7 @@
     var turn = ++p.turn;
     var stale = function () { return state.person !== p || p.turn !== turn || !$('sheet').querySelector('.person-card'); };
     try {
-      if (!sb || !navigator.onLine) {
+      if (!sb || state.offline || !navigator.onLine) {
         p.error = 'Ohne Netz sind die Getränke nicht abrufbar.';
       } else {
         var from = Logic.periodStart(p.period, new Date()), rows = [];
@@ -1870,6 +2056,7 @@
 
   function tabHtml(tab) {
     if (tab === 'admin') return Views.adminView(state);
+    syncStand();
     var html;
     var waiting = (tab === 'rank' || tab === 'feed' || tab === 'group') && !state.offline && state.group && state.loadedGroup !== state.group.id;
     if (waiting) return Views.pendingBar(state) + Views.skeletonView(tab);
@@ -1912,7 +2099,7 @@
 
     function eligible(t, x) {
       if (TAB_ORDER.indexOf(state.tab) < 0) return false;
-      if (busy || !state.session || !state.group || overlayOpen()) return false;
+      if (busy || !state.uid || !state.group || overlayOpen()) return false;
       var app = $('screen-app');
       if (!app || app.hidden) return false;
       if (x < 24 || x > window.innerWidth - 24) return false;
@@ -2100,7 +2287,7 @@
 
   /* ---------- Fotos (signierte Links) ---------- */
   async function hydratePhotos(root) {
-    if (!root || !sb) return;
+    if (!root || !sb || state.offline) return;
     var imgs = Array.prototype.slice.call(root.querySelectorAll('img[data-path]'));
     var now = Date.now();
     var need = [];
@@ -2122,7 +2309,12 @@
     }
     imgs.forEach(function (img) {
       var c = photoCache[img.getAttribute('data-path')];
-      if (c && img.getAttribute('src') !== c.url) { flipOnLoad(img); img.src = c.url; }
+      if (c && img.getAttribute('src') !== c.url) {
+        flipOnLoad(img);
+        // Ohne Netz lieber die ruhige Fläche als ein kaputtes Bild.
+        img.addEventListener('error', function () { img.removeAttribute('src'); }, { once: true });
+        img.src = c.url;
+      }
     });
   }
 
@@ -4325,6 +4517,12 @@
   }
 
   /* ---------- Aktionen ---------- */
+  function needsNet() {
+    if (sb && !state.offline && navigator.onLine !== false) return false;
+    toast('Das geht nur mit Netz.', 'bad');
+    return true;
+  }
+
   async function rpcAndRefresh(name, args, okMsg) {
     var r = await sb.rpc(name, args);
     if (r.error) { logError(name, r.error); toast(humanError(r.error), 'bad'); return null; }
@@ -4372,10 +4570,12 @@
   async function afterGroupGone(msg) {
     closeSheet();
     try { localStorage.removeItem('runde_group'); } catch (e) { logError('localStorage entfernen', e); }
-    state.members = []; state.drinks = []; state.board = []; state.mapDrinks = [];
-    state.today = { points: 0, grams: 0, count: 0 };
-    state.statsDrinks = null; state.galDrinks = null; state.galMemories = null; state.galDay = null;
+    var gone = state.group;
+    resetGroup();
     state.group = null;
+    state.groups = state.groups.filter(function (g) { return !gone || g.id !== gone.id; });
+    saveCache();
+    purgeStands(state.groups);
     await loadGroups();
     state.group = state.groups[0] || null;
     state.tab = state.group ? 'rank' : 'group';
@@ -4488,7 +4688,17 @@
       var nf = document.querySelector('#forgot-form [name=email]');
       if (nf && typed) nf.value = typed;
     },
-    'refresh': function () { toast('Aktualisiere…', null, 900); refreshGroupData(false); },
+    'refresh': async function () {
+      if (navigator.onLine === false) { toast('Noch kein Netz.', 'bad'); return; }
+      if (!state.offline) { toast('Aktualisiere…', null, 900); refreshGroupData(false); return; }
+      if (reconnecting) { toast('Verbinde…'); return; }
+      toast('Verbinde…', null, 15000);
+      await leaveOffline();
+      if (!state.uid) { $('toast').hidden = true; return; }
+      if (state.offline || state.stale) { toast('Keine Verbindung. Der letzte Stand bleibt.', 'bad'); return; }
+      toast('Verbunden.', 'good', 900);
+      flushQueue(false);
+    },
     'rankmode': function (t) {
       state.rankMode = t.getAttribute('data-mode') === 'stats' ? 'stats' : 'board';
       render(false);
@@ -4652,7 +4862,7 @@
     'save-drink': saveDrink,
     'zoom': function (t) {
       var c = photoCache[t.getAttribute('data-path')];
-      if (!c) return;
+      if (!c) { if (state.stale) toast('Das Foto braucht Netz.'); return; }
       showLightbox(c.url, '', false, Logic.songFromDrink(findDrinkByPath(t.getAttribute('data-path'))), t.getAttribute('data-path'));
     },
     'feedmode': function (t) {
@@ -4845,14 +5055,17 @@
       renderSong();
     },
     'flag': async function (t) {
+      if (needsNet()) return;
       var id = t.getAttribute('data-id');
       if (await ask({ title: 'Getränk anzweifeln?', text: 'Mit genug Meldungen zählt es nicht mehr.', ok: 'Anzweifeln' }) === null) return;
       rpcAndRefresh('flag_drink', { p_id: id }, 'Gemeldet.');
     },
     'unflag': function (t) {
+      if (needsNet()) return;
       rpcAndRefresh('unflag_drink', { p_id: t.getAttribute('data-id') }, 'Meldung zurückgenommen.');
     },
     'delete': async function (t) {
+      if (needsNet()) return;
       var path = t.getAttribute('data-path'), id = t.getAttribute('data-id');
       if (await ask({ title: 'Getränk löschen?', text: 'Der Eintrag wird endgültig entfernt.', ok: 'Löschen', danger: true }) === null) return;
       var r = await rpcAndRefresh('delete_drink', { p_id: id }, 'Gelöscht.');
@@ -4965,24 +5178,33 @@
         flushing = false;
         return;
       }
+      forgetAccount();
       await forgetLocalAccount(uid);
       sendBadge({ reset: true });
       var out = await sb.auth.signOut({ scope: 'local' });
       if (out.error) logError('Abmelden nach Kontolöschung', out.error);
       flushing = false;
       if (window.RoundsStories) window.RoundsStories.reset();
-      state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
       state.authMode = 'login';
       showAuth();
       toast('Dein Konto wurde gelöscht.', 'good', 5000);
     },
     'logout': async function () {
-      try { await stopPush(); } catch (e) { logError('Push abmelden', e); }
-      var r = await sb.auth.signOut();
-      if (r.error) logError('Abmelden', r.error);
+      toast('Melde ab …', null, 15000);
+      forgetAccount();
+      try { await withTimeout(stopPush(), CONNECT_MS); } catch (e) { logError('Push abmelden', e); }
+      try {
+        var r = await withTimeout(sb.auth.signOut(), CONNECT_MS);
+        if (r.error) throw r.error;
+      } catch (e) {
+        // Ohne Netz behält die Bibliothek die Anmeldung, der nächste Start wäre wieder angemeldet.
+        logError('Abmelden', e);
+        if (sb) authStorage.removeItem(sb.auth.storageKey);
+      }
+      // Nochmals, falls ein laufendes Verbinden inzwischen etwas eingetragen hat.
+      forgetAccount();
+      $('toast').hidden = true;
       if (window.RoundsStories) window.RoundsStories.reset();
-      state.session = null; state.uid = null; state.group = null; state.groups = []; state.pending = []; state.statsDrinks = null; state.galDrinks = null;
-      clearCache();
       sendBadge({ reset: true });
       showAuth();
     }

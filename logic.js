@@ -738,9 +738,85 @@
 
   function isNetworkError(e) {
     if (!e) return false;
+    // Anmeldedienst kurz gestört (5xx): die Sitzung gilt weiter.
+    if (e.name === 'AuthRetryableFetchError') return true;
     var m = String(e.message || e);
-    if (/failed to fetch|networkerror|load failed|network request failed|fetch failed|timed? ?out|offline/i.test(m)) return true;
+    if (/failed to fetch|networkerror|load failed|network request failed|network connection|could not connect|fetch failed|timed? ?out|offline/i.test(m)) return true;
     return typeof navigator !== 'undefined' && navigator.onLine === false && !e.code;
+  }
+
+  /* ---------- Letzter Stand für ohne Netz ---------- */
+  function pickKeys(o, keys) {
+    var out = {};
+    keys.forEach(function (k) { if (o[k] !== undefined) out[k] = o[k]; });
+    return out;
+  }
+  function personName(x) { return { display_name: String((x.profiles && x.profiles.display_name) || '?') }; }
+  function asList(x) { return Array.isArray(x) ? x : []; }
+
+  /* Nur was Rangliste und Verlauf zeigen. Orte, Songs und alles Unbekannte bleiben draußen. Prüft zugleich gelesene Daten. */
+  function packStand(s) {
+    if (!s || !(Number(s.at) > 0)) return null;
+    var boards = {};
+    Object.keys(s.boards || {}).forEach(function (p) {
+      var b = s.boards[p];
+      if (!b || !Array.isArray(b.rows) || !(Number(b.at) > 0)) return;
+      boards[p] = {
+        from: b.from || null, at: Number(b.at),
+        rows: b.rows.filter(function (r) { return r && r.user_id && typeof r.display_name === 'string'; })
+          .map(function (r) { return pickKeys(r, ['user_id', 'display_name', 'points', 'drinks']); })
+      };
+    });
+    return {
+      at: Number(s.at),
+      drinks: asList(s.drinks).filter(function (d) { return d && d.user_id && d.party_day && d.created_at; }).map(function (d) {
+        var o = pickKeys(d, ['id', 'user_id', 'category', 'name', 'abv', 'volume_ml', 'alcohol_g', 'points', 'points_raw', 'party_day', 'photo_path', 'created_at', 'streak_x', 'boost_p']);
+        o.profiles = personName(d);
+        o.drink_flags = asList(d.drink_flags).filter(Boolean).map(function (f) { return { user_id: f.user_id }; });
+        return o;
+      }),
+      members: asList(s.members).filter(function (m) { return m && m.user_id; }).map(function (m) {
+        return { user_id: m.user_id, role: m.role, profiles: personName(m) };
+      }),
+      boards: boards,
+      today: s.today && s.today.day ? { day: s.today.day, points: Number(s.today.points) || 0, grams: Number(s.today.grams) || 0, count: Number(s.today.count) || 0 } : null,
+      days: asList(s.days).filter(function (x) { return x && x.day && x.n > 0; }).map(function (x) { return { day: x.day, n: x.n }; })
+    };
+  }
+
+  function parseStand(raw) {
+    try { return packStand(JSON.parse(raw)); } catch (e) { return null; }
+  }
+
+  /* Eine Rangliste gilt nur, solange ihr Zeitraum noch derselbe ist: „Heute“ von gestern zählt nicht. */
+  function standBoard(boards, period, now) {
+    var b = boards && boards[period];
+    return b && b.from === periodStart(period, now) ? b : null;
+  }
+
+  function standLabel(at, now) {
+    var d = new Date(at);
+    var sameDay = d.toDateString() === now.toDateString();
+    return 'Stand: ' + (sameDay ? '' : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '., ') + clock(at) + ' Uhr';
+  }
+
+  /* Getränke eines älteren Abends, aber nur wenn der Abend vollständig vorliegt. */
+  function standDay(drinks, day, n) {
+    var rows = (drinks || []).filter(function (d) { return d.party_day === day; });
+    return rows.length && rows.length >= n ? rows : null;
+  }
+
+  function pendingGrams(pending, uid, day) {
+    return (pending || []).reduce(function (g, i) {
+      return i.userId === uid && i.partyDay === day && !i.failed ? g + alcoholGrams(i.drink.abv, i.drink.volume_ml) : g;
+    }, 0);
+  }
+
+  /* Wartende, die schon auf dem Server stehen, weil nur die Antwort verloren ging. */
+  function sentPending(pending, rows) {
+    var paths = {};
+    (rows || []).forEach(function (d) { if (d.photo_path) paths[d.photo_path] = true; });
+    return (pending || []).filter(function (i) { return !!paths[i.path]; });
   }
 
   function haversineKm(a, b) {
@@ -1249,6 +1325,8 @@
     flagThreshold: flagThreshold,
     isDisputed: isDisputed,
     usageToday: usageToday,
+    packStand: packStand, parseStand: parseStand, standBoard: standBoard, standLabel: standLabel, standDay: standDay,
+    pendingGrams: pendingGrams, sentPending: sentPending,
     validateDrink: validateDrink,
     normalizeInviteCode: normalizeInviteCode,
     esc: esc,

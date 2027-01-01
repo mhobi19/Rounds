@@ -660,7 +660,7 @@ em{border-color:var(--vio-35)}
 .gh .fold input,.gh .fold select,.gh .fold .btn{border-radius:6px}
 .ticket{border-radius:24px;padding:16px}
 .ticket .code span,.ticket .btn{border-radius:var(--ri)}
-.pbar .btn{border-radius:6px}
+.pbar .btn{border-radius:6px;min-height:44px}
 .lg-form{border-radius:26px;padding:16px}
 .lg-form input,.lg-form .btn{border-radius:10px}
 .sheet-body .preview,.sheet-body .photo-btn,.sheet-body .shot,.sheet-body .note{border-radius:var(--ri)}
@@ -2027,6 +2027,14 @@ h1,h2,h3{letter-spacing:-.01em}
 .post .post-drink b{font-size:16px}
 .post .acts .icon-btn{width:44px;height:44px;border-radius:50%}
 .post.pending .shot-btn{aspect-ratio:4/3}
+.shot-off{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:14px}
+.shot-off+img{position:relative}
+.shot-btn img:not([src]){visibility:hidden}
+.post .shot-btn.off{aspect-ratio:auto;height:76px}
+.shot-btn.off::after{display:none}
+.post.disputed .shot-off{place-items:end center;padding-bottom:12px}
+.mapwrap.off #map{background:var(--s1)}
+.mapwrap.off #map>*{display:none}
 .gain-chip.wait{border:0;border-radius:99px;background:rgba(18,8,13,.7);font-size:15px}
 .dh{margin:8px 4px -4px;color:var(--tx);font-size:22px;font-weight:700;letter-spacing:-.01em}
 .dh::after{display:none}

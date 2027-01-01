@@ -2,6 +2,11 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 84, date: '1. Januar', title: 'Rounds ohne Netz', items: [
+      'Rangliste und Verlauf zeigen ohne Netz den zuletzt geladenen Stand, mit Uhrzeit.',
+      'Getränke, die auf Netz warten, zählen beim Heimweg-Check mit.',
+      'Wischen zwischen den Reitern geht auch ohne Netz.',
+      'Beim Abmelden wird der gespeicherte Stand vom Gerät gelöscht.'] },
     { v: 83, date: '31. Dezember', title: 'Getränk suchen statt scrollen', items: [
       'Unter dem Plus steht jetzt oben ein Suchfeld mit über 700 Getränken. Kleine Tippfehler sind kein Problem, und es geht auch ohne Netz.',
       'Getränk, Menge, Punkte, Foto und Speichern stehen auf einen Blick beieinander.',

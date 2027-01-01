@@ -233,8 +233,20 @@
     return (lp != null || lg != null) ? '<p class="tiny muted">Ab Limit gibt es keine Punkte mehr. Wasser, Essen, Pausen.</p>' : '';
   }
 
+  /* Heute eingetragen, aber noch nicht gesendet. */
+  function waitingTonight(state) {
+    var day = Logic.partyDay(state.now || new Date());
+    return (state.pending || []).filter(function (i) { return !i.failed && i.partyDay === day; });
+  }
+
+  function heimwegLink(state) {
+    var t = state.today || {};
+    return t.count > 0 || t.grams > 0 || waitingTonight(state).length ? '<button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' : '';
+  }
+
   function tonightCard(state) {
     var g = state.group;
+    var n = waitingTonight(state).filter(function (i) { return i.groupId === g.id; }).length;
     var t = state.today || { points: 0, grams: 0, count: 0 };
     var lp = limitOrNull(g.daily_limit), lg = limitOrNull(g.alcohol_limit_g);
     var alc = '<div class="stat"><span class="stat-l">Alkohol</span><span class="stat-v">' + fmt(t.grams) + ' g</span>' +
@@ -243,8 +255,9 @@
     return '<div class="card tonight">' +
       '<div class="card-title">Dein Abend</div>' +
       '<div class="tonight-body">' + ring(t.points, lp) + '<div class="tonight-side">' + alc + cnt + '</div></div>' +
+      (n ? '<p class="tiny muted">Ohne ' + n + (n === 1 ? ' wartendes Getränk.' : ' wartende Getränke.') + '</p>' : '') +
       urgencyNotes(t, lp, lg) +
-      '<div class="t-links">' + (t.count > 0 || t.grams > 0 ? '<button type="button" class="linkbtn" data-action="open-heimweg">' + icon('map') + 'Heimweg-Check</button>' : '') +
+      '<div class="t-links">' + heimwegLink(state) +
       (t.count > 0 ? '<button type="button" class="linkbtn" data-action="open-abend">' + icon('share') + 'Abend-Karte</button>' : '') + '</div>' +
     '</div>';
   }
@@ -283,9 +296,11 @@
     var pct = price ? Math.max(0, Math.min(100, Math.round(bal / price * 100))) : 0;
     var badge = mine || next || Logic.RANKS[0];
     var sub = !c ? 'Ränge kaufen und tragen' : !next ? 'Alle Ränge gekauft' : bal >= price ? next.name + ' jetzt kaufbar' : 'Noch ' + Logic.money(price - bal) + ' bis ' + next.name;
+    var unknown = state.offline && !mine && !c;
+    if (unknown) sub = 'Braucht Netz';
     return '<button type="button" class="shopc" data-action="gsheet" data-kind="shop">' +
       '<span class="shopc-b' + (mine ? '' : ' none') + '">' + rankSvg(badge.id, true) + '</span>' +
-      '<span class="shopc-t"><small>Shop</small><b>' + esc(mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
+      '<span class="shopc-t">' + (unknown ? '' : '<small>Shop</small>') + '<b>' + esc(unknown ? 'Shop' : mine ? mine.name : 'Noch kein Rang') + '</b><span class="shopc-sub">' + esc(sub) + '</span>' +
       (price ? '<span class="shopc-bar"><i style="width:' + pct + '%"></i></span>' : '') + '</span>' +
       (c ? '<span class="shopc-n"><b>' + Logic.money(bal) + '</b><small>Credits</small></span>' : '') +
       '</button>';
@@ -403,13 +418,26 @@
       (n ? '<em>' + (n > 99 ? '99+' : n) + '</em>' : '') + icon('chevron') + '</button>';
   }
 
+  function standLine(state, at) {
+    return state.stale && at ? '<p class="tiny muted center">' + esc(Logic.standLabel(at, state.now || new Date())) + '</p>' : '';
+  }
+
+  /* Noch nichts geladen ist etwas anderes als leer. */
+  function noStand(state, period) {
+    if (!state.stale) return '<p class="tiny muted center">Wird geladen …</p>';
+    return '<div class="empty"><p class="empty-t">' + (period && state.loadedAt ? 'Für diesen Zeitraum ist kein Stand gespeichert.' : 'Für diese Gruppe ist noch kein Stand gespeichert.') +
+      '</p><p class="muted">Mit Netz lädt er automatisch.</p></div>';
+  }
+
   function rankView(state) {
     if (state.rankMode === 'stats') return statsView(state);
     var rows = Logic.rankRows(state.board || []);
     var html = '<div class="stack rank">' + groupBanner(state) + '<div class="igroup navrows">' + chatCard(state) + shopCard(state) + '</div>' +
-      usageCard(state) + wrappedBanner(state) + crewWrappedBanner(state) + tonightCard(state) + (extras() ? extras().moodCard(state) : '') +
+      usageCard(state) + wrappedBanner(state) + crewWrappedBanner(state) + (state.stale && !state.loadedAt ? (heimwegLink(state) && '<div class="card tonight"><div class="t-links">' + heimwegLink(state) + '</div></div>') : tonightCard(state) + (extras() ? extras().moodCard(state) : '')) +
       '<div class="sec-head"><h2>Rangliste</h2><button type="button" class="linkbtn" data-action="rankmode" data-mode="stats">Statistik' + icon('chevron', 'go') + '</button></div>' +
       periodSeg(state);
+    if (state.board === null) return html + noStand(state, true) + '</div>';
+    html += standLine(state, state.boardAt);
     if (!rows.length) {
       html += emptyBlock(['wein', 'bier'], 'Noch niemand in der Gruppe.', '');
     } else if (rows.every(function (r) { return r.drinks === 0; })) {
@@ -478,6 +506,7 @@
   function statsView(state) {
     var head = '<div class="stack">' + periodRow(state) + '<div class="rs-launches">' + storyLink('wrapped', 'Jahresrückblick') + storyLink('collection', 'Sammlung') + '</div>';
     if (state.statsError) return head + '<div class="empty">' + esc(state.statsError) + '<br><button class="btn" data-action="reload-stats">Erneut laden</button></div></div>';
+    if (!state.statsDrinks && state.offline) return head + '<div class="empty">Die Statistik braucht Netz.</div></div>';
     if (!state.statsDrinks) return head + '<div class="empty">Lade Statistik…</div></div>';
     var st = Logic.computeStats(state.statsDrinks, state.uid, state.period, state.now || new Date(), (state.members || []).length || 1);
     var me = st.me;
@@ -601,10 +630,12 @@
     var waiting = items.filter(function (i) { return !i.failed; });
     var failed = items.filter(function (i) { return i.failed; });
     var html = '';
-    if (state.offline) {
-      html += '<div class="pbar"><div><b>Offline</b><small>Rangliste und Karte kommen wieder mit Netz. Eintragen geht trotzdem.</small></div></div>';
-    }
-    if (waiting.length) {
+    if (state.offline || state.stale) {
+      html += '<div class="pbar"><div><b>' + (state.offline ? 'Offline' : 'Kein Netz') + ' · ' + esc(state.loadedAt ? Logic.standLabel(state.loadedAt, new Date()) : 'Kein Stand gespeichert') + '</b><small>' +
+        (waiting.length
+          ? waiting.length + (waiting.length === 1 ? ' Getränk wartet und wird' : ' Getränke warten und werden') + ' automatisch gesendet.'
+          : 'Eintragen geht weiter. Fotos, Karte und Chat brauchen Netz.') + '</small></div></div>';
+    } else if (waiting.length) {
       html += '<div class="pbar"><div><b>' + waiting.length + (waiting.length === 1 ? ' Getränk wartet' : ' Getränke warten') + ' auf Netz</b><small>Wird automatisch gesendet, sobald du online bist.</small></div>' +
         '<button type="button" class="btn sm" data-action="flush-queue">Jetzt senden</button></div>';
     }
@@ -645,10 +676,11 @@
     return '<article class="post' + (disputed ? ' disputed' : '') + '">' +
       '<div class="pc-head">' +
         '<button type="button" class="shot-by" data-action="person" data-user="' + esc(d.user_id) + '" aria-label="' + esc('Getränke von ' + name + ' ansehen') + '"><span class="av sm" style="--c:' + Logic.colorFor(d.user_id) + '">' + esc(Logic.initial(name)) + '</span>' +
-          '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat == null ? ' · ohne Ort' : '') + '</small></span></button>' +
+          '<span class="shot-who"><b>' + esc(name) + rankBadge(state, d.user_id) + (me ? '<em>du</em>' : '') + '</b><small>' + esc(Logic.timeAgo(d.created_at, now)) + (d.lat === null ? ' · ohne Ort' : '') + '</small></span></button>' +
         '<span class="gain-chip' + (capped ? ' capped' : '') + '">+' + fmt(d.points) + '</span>' +
       '</div>' +
-      '<button class="shot-btn' + skin(state, d.user_id, 'frame') + '" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
+      '<button class="shot-btn' + (state.offline ? ' off' : '') + skin(state, d.user_id, 'frame') + '" data-action="zoom" data-path="' + esc(d.photo_path) + '" aria-label="Foto groß">' +
+        (state.stale ? '<span class="shot-off">Foto braucht Netz</span>' : '') +
         '<img data-path="' + esc(d.photo_path) + '" alt="" loading="lazy">' +
         (Logic.songFromDrink(d) ? '<span class="song-chip">' + icon('note') + '<span>' + esc(Logic.songFromDrink(d).title) + '</span></span>' : '') +
         (disputed ? '<span class="dispute-flag">Angezweifelt, zählt nicht</span>' : '') +
@@ -719,6 +751,7 @@
     var list = state.drinks || [];
     var gidNow = state.group ? state.group.id : null;
     var pend = (state.pending || []).filter(function (i) { return !i.failed && i.groupId === gidNow; });
+    if (state.drinks === null) return '<div class="stack feed">' + modeSeg + pend.map(pendingCard).join('') + noStand(state) + '</div>';
     if (!list.length && !pend.length) {
       return '<div class="stack">' + modeSeg + emptyBlock(['bier', 'sekt', 'cocktail'], 'Noch keine Getränke.', 'Das erste geht aufs Haus: Plus antippen.') + '</div>';
     }
@@ -748,11 +781,11 @@
   function mapView(state) {
     var withLoc = 0, without = 0;
     (state.mapDrinks || []).forEach(function (d) { if (d.lat == null) without++; else withLoc++; });
-    return '<div class="mapwrap">' +
+    return '<div class="mapwrap' + (state.offline ? ' off' : '') + '">' +
       '<div class="map-header"><div class="maptools">' + seg('map-period', 'period', [{ value: 'heute', label: 'Heute' }, { value: 'woche', label: 'Woche' }, { value: 'gesamt', label: 'Alle' }], state.mapPeriod) + '</div>' +
       '<div class="rs-launches">' + storyLink('map', 'Social Map') + '</div></div>' +
       '<div id="map" class="map" role="region" aria-label="Karte"></div>' +
-      '<p class="tiny muted center maphint">' + withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '') + '</p>' +
+      '<p class="tiny muted center maphint">' + (state.offline ? 'Die Karte braucht Netz.' : withLoc + (withLoc === 1 ? ' Ort' : ' Orte') + ' auf der Karte' + (without ? ' · ' + without + (without === 1 ? ' Getränk' : ' Getränke') + ' ohne Standort' : '')) + '</p>' +
     '</div>';
   }
 
@@ -915,7 +948,7 @@
     var rankId = state.ranks ? state.ranks[p.uid] : null;
     var info = rankId ? Logic.rankInfo(rankId) : null;
     var head = '<div class="person-head"><span class="av lg" style="--c:' + Logic.colorFor(p.uid) + '">' + esc(Logic.initial(p.name)) + '</span>' +
-      '<div><h2>' + esc(p.name) + (me ? '<em>du</em>' : '') + '</h2><p>' + (info ? rankBadge(state, p.uid) + esc(info.name) : 'Noch kein Rang') + '</p></div></div>';
+      '<div><h2>' + esc(p.name) + (me ? '<em>du</em>' : '') + '</h2><p>' + (info ? rankBadge(state, p.uid) + esc(info.name) : state.offline ? '' : 'Noch kein Rang') + '</p></div></div>';
     var body = seg('person-period', 'period', PERIODS, p.period);
     if (p.error) {
       return sheetShell(p.name, head, body + '<p class="msg" role="alert">' + esc(p.error) + '</p><button type="button" class="btn wide" data-action="person-reload">Erneut laden</button>');
