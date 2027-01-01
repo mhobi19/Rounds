@@ -588,6 +588,7 @@
   }
 
   function forgetAccount() {
+    boardSpot = null;
     state.loadToken++;
     state.session = null; state.uid = null; state.profile = null; state.group = null; state.groups = []; state.pending = [];
     state.offline = false; state.night = null; state.credit = null; state.ranks = {}; state.extras = {};
@@ -1312,6 +1313,9 @@
     var day = Logic.partyDay(now);
     // Totes Netz meldet sich oft lange nicht: bis dahin den letzten Stand zeigen.
     var slow = setTimeout(function () { if (token === state.loadToken) fallBack(); }, CONNECT_MS);
+    // Überholt dieses Laden einen Zeitraum-Wechsel, hält es dessen Umschalter mit fest.
+    var spot = boardSpot;
+    if (spot) spot.loads++;
     var mapFrom = Logic.periodStart(state.mapPeriod, now);
     var mapQuery = sb.from('drinks').select(DRINK_COLS).eq('group_id', gid).not('lat', 'is', null)
       .order('created_at', { ascending: false }).limit(500);
@@ -1364,6 +1368,7 @@
       if (token === state.loadToken) fallBack();
     } finally {
       clearTimeout(slow);
+      releaseSpot(spot);
     }
   }
 
@@ -1445,6 +1450,35 @@
     if (state.tab === 'feed') render(true);
   }
 
+  /* Zeitraum-Wechsel: Der Umschalter bleibt auf dem Bildschirm stehen, bis die Antwort da ist. */
+  var boardSpot = null;
+  function spotScope() { return [state.group && state.group.id, state.tab, state.rankMode].join(':'); }
+  function periodTop() {
+    var button = $('view').querySelector('[data-action="period"]');
+    return button ? button.parentNode.getBoundingClientRect().top : null;
+  }
+  /* y ist die gewünschte Lage. top und at gelten seit dem letzten Zeichnen: Weichen beide ab, hat der Nutzer selbst gescrollt. */
+  function readSpot() {
+    var y = periodTop(), top = $('view').scrollTop;
+    if (y !== null && Math.abs(top - boardSpot.top) > 1 && Math.abs(y - boardSpot.at) > 1) boardSpot.y = y;
+  }
+  function holdSpot() {
+    var view = $('view'), y = periodTop();
+    if (y !== null) view.scrollTop += y - boardSpot.y;
+    boardSpot.top = view.scrollTop;
+    boardSpot.at = periodTop();
+  }
+  async function switchPeriod(period) {
+    var y = periodTop(), spot = boardSpot || { scope: spotScope(), y: y, at: y, top: $('view').scrollTop, loads: 0 };
+    boardSpot = spot;
+    spot.loads++;
+    state.period = period;
+    var load = loadBoard();
+    render(false);
+    try { await load; } finally { releaseSpot(spot); }
+  }
+  function releaseSpot(spot) { if (spot && !--spot.loads && boardSpot === spot) boardSpot = null; }
+
   async function loadBoard() {
     if (!state.group || state.offline || !sb) return;
     if (state.stale) return refreshGroupData(true);
@@ -1457,7 +1491,7 @@
     if (r.error) { logError('Rangliste', r.error); toast(humanError(r.error), 'bad'); fallBack(); return; }
     state.boards[period] = { from: from, at: now.getTime(), rows: r.data || [] };
     saveStand();
-    if (state.period === period) render(false);
+    if (state.period === period) render(!boardSpot);
   }
 
   async function loadMapData() {
@@ -1668,6 +1702,7 @@
   var shownBar = '';
   function render(soft) {
     var view = $('view');
+    if (boardSpot && boardSpot.scope !== spotScope()) boardSpot = null;
     refreshInstall();
     updateNav();
     updateChatBadge();
@@ -1707,6 +1742,7 @@
     if (soft && (state.tab === 'admin' || (state.tab === 'group' && sameBar))) return;
     shownBar = bar;
     var scroll = view.scrollTop;
+    if (boardSpot) readSpot();
     var previousSegments = soft ? null : captureSegPositions(view);
     var html = tabHtml(state.tab);
     view.classList.toggle('anim', !soft && !skipAnim);
@@ -1716,7 +1752,8 @@
     view.innerHTML = html;
     paintMascots(view);
     slideSegIndicators(view, previousSegments);
-    view.scrollTop = soft ? scroll : 0;
+    view.scrollTop = soft || boardSpot ? scroll : 0;
+    if (boardSpot) holdSpot();
     syncHead();
     if (soft || reducedMotion()) {
       Array.prototype.forEach.call(view.querySelectorAll('.gal-grid.flip'), function (g) { g.classList.remove('flip'); });
@@ -2077,6 +2114,7 @@
     var from = TAB_ORDER.indexOf(state.tab), to = TAB_ORDER.indexOf(tab);
     slideDir = from === to || from < 0 || to < 0 ? null : (to > from ? 'next' : 'prev');
     state.tab = tab;
+    boardSpot = null;
     render(false);
     if (tab === 'admin') loadAdmin();
   }
@@ -2369,7 +2407,10 @@
     if (up) {
       view.addEventListener('scroll', function () { up.hidden = view.scrollTop < 600; }, { passive: true });
       up.addEventListener('click', function () {
-        view.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+        // Lädt gerade ein Zeitraum, würde sein Zeichnen weiches Scrollen auf halbem Weg anhalten.
+        var jump = !!boardSpot || reducedMotion();
+        boardSpot = null;
+        view.scrollTo({ top: 0, behavior: jump ? 'auto' : 'smooth' });
         view.focus({ preventScroll: true });
       });
     }
@@ -4756,7 +4797,7 @@
       await refreshPending();
       render(true);
     },
-    'period': function (t) { state.period = t.getAttribute('data-period'); loadBoard(); render(false); },
+    'period': function (t) { return switchPeriod(t.getAttribute('data-period')); },
     'map-period': function (t) { if (map) map.closePopup(); spotTurn++; state.mapPeriod = t.getAttribute('data-period'); loadMapData(); },
     'open-log': openLog,
     'open-counters': function () { return openCounters(); },

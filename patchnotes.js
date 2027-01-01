@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 85, date: '1. Januar', title: 'Rangliste bleibt stehen', items: [
+      'Beim Wechsel zwischen Heute, Woche, Monat und Gesamt springt die Seite nicht mehr nach oben.',
+      'Der Knopf „Nach oben“ sitzt jetzt in der Kopfleiste und verdeckt nichts mehr.'] },
     { v: 84, date: '1. Januar', title: 'Rounds ohne Netz', items: [
       'Rangliste und Verlauf zeigen ohne Netz den zuletzt geladenen Stand, mit Uhrzeit.',
       'Getränke, die auf Netz warten, zählen beim Heimweg-Check mit.',
