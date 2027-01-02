@@ -791,7 +791,7 @@
 
   /* Bei Datenabfragen steht der Status nur in der Antwort, nicht im Fehler. */
   function answerError(r) {
-    return r.status >= 500 ? Object.assign(new Error('HTTP ' + r.status), r.error, { server: true }) : r.error;
+    return r.status >= 500 ? Object.assign(new Error('HTTP ' + r.status), r.error, { server: true, status: r.status }) : r.error;
   }
 
   function serverDown(s) {
@@ -1187,6 +1187,138 @@
     return KNOWN_MSG.test(String(m == null ? '' : m));
   }
 
+  /* ---------- Fehlerüberwachung ---------- */
+  var ERR_KINDS = 20, ERR_COUNT = 1000;
+  var OWN_JS = /^[a-z][a-z-]{0,30}\.js$/;
+  var UNCAUGHT = /^(Skriptfehler|Unbehandelter Fehler)$/;
+  var CRASH = /^(Type|Reference|Range)Error$/;
+  var DB_CODE = /^(PGRST\d+|[0-9A-Z]{5})$/;
+  /* Hier heißt „nicht erlaubt“, dass die Person oder das Gerät abgelehnt hat. Anderswo ist es ein echter Fehler, etwa ein gesperrter Speicher. */
+  var ASKS = /^(Kamera$|Video starten|Standort|Push |Erinnerung ändern|Zahl am Symbol|Song |Ton vorbereiten|Klirr-Ton|Rad-Ton)/;
+  /* Was isNetworkError nicht kennt: abgebrochene Antworten, Safari, Hilfsdienst, Service Worker, nachgeladene Dateien. */
+  var NO_NET = /network error|error in (input|body) stream|hostname|secure connection|sichere verbindung|kein netz|keine verbindung|internetverbindung|netzwerkverbindung|verbindung zum server|zeitüberschreitung|failed to send a request|fetching the script|^nicht geladen|^(typeerror: )?(cancelled|abgebrochen)\.?$/i;
+  var FOREIGN = /(chrome|moz|safari|safari-web)-extension|webkit-masked-url/i;
+  var NOISE = /ResizeObserver loop|transition (was|is) |^Script error/i;
+  var REFUSED = /^Foto abgelehnt|jwt expired|rate limit|too many requests/i;
+  /* Nur Texte, die Programmcode zeigen. Andere Formen drucken Werte mit, zum Beispiel „Cannot create property 'x' on string '…'“. */
+  var CODE_MSG = [
+    /^Cannot (read|set) propert(y|ies) ('[a-z_$][\w$]*' )?of (undefined|null)( \((reading|setting) '[a-z_$][\w$]*'\))?$/,
+    /^(undefined|null) is not an object \(evaluating '.*'\)$/,
+    /^(\(intermediate value\))?[\w$.()[\]]{1,80} is (not (a function|a constructor|iterable|defined)|undefined|null)$/,
+    /^can't access property "[a-z_$][\w$]*", [\w$.()[\]]{1,80} is (undefined|null)$/,
+    /^Can't find variable: [\w$]+$/,
+    /^Cannot access '[\w$]+' before initialization\.?$/,
+    /^Assignment to constant variable\.$/
+  ];
+
+  function cleanErrorText(s, max) {
+    return String(s == null ? '' : s)
+      .replace(/\b(blob|data|file|mailto):[^\s"')]+/gi, '…')
+      .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"')]+/gi, '…')
+      .replace(/[^\s"'<>()]+@[^\s"'<>()]+/g, '…')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]+/gi, '…')
+      .replace(/[^\s"'()]*\/[^\s"'()]+/g, '…')
+      .replace(/[\w-]{32,}/g, '…')
+      .replace(/\d+[.,]\d{3,}|\d{5,}/g, '…')
+      .replace(/[@/]/g, '…').replace(/[\ud800-\udfff]/g, '')
+      .replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max);
+  }
+
+  function crashText(m) {
+    var t = m.replace(/\s+/g, ' ').replace(/\.? \((In|near|cannot read) .*$/, '').trim();
+    return CODE_MSG.some(function (r) { return r.test(t); }) ? cleanErrorText(t, 120) : '';
+  }
+
+  /* Eigene Datei mit Zeile aus dem Stack, ohne Adresse und Parameter. Die Bibliothek zählt nur, wenn sonst nichts da ist. */
+  function ownSource(stack, base) {
+    var frames = String(stack || '').match(/[a-z-]+:\/\/[^\s()]+:\d+/gi) || [];
+    var own = frames.map(function (f) {
+      var m = base && f.indexOf(base + '/') === 0 && f.match(/\/([^/?#:]+)(?:[?#][^:]*)?:(\d{1,6})(?::\d+)?$/);
+      return m && OWN_JS.test(m[1]) ? m[1] + ':' + m[2] : '';
+    }).filter(Boolean);
+    return {
+      foreign: frames.length > 0 && !own.length,
+      file: own.filter(function (f) { return !/^(supabase|leaflet)\.js/.test(f); })[0] || own[0] || ''
+    };
+  }
+
+  /* Aus einem Fehler wird eine Meldung ohne Nutzerdaten, oder null, wenn er nicht gemeldet wird.
+     o: base (eigene Adresse), version, offline, status (letzte 5xx-Antwort), file und line vom Skriptfehler */
+  function errorEntry(where, e, o) {
+    var obj = e && typeof e === 'object' ? e : {};
+    var msg = String((e && e.message) || (typeof e === 'string' ? e : '')).replace(/^Uncaught /, '');
+    var name = String((/(Error|Exception)$/.test(obj.name) && obj.name) || (msg.match(/^([A-Z]\w*(?:Error|Exception))(?=: )/) || [])[1] || Object.prototype.toString.call(e).slice(8, -1));
+    var text = msg.replace(/^[A-Z]\w*Error: /, '');
+    var loose = UNCAUGHT.test(where);
+    var code = DB_CODE.test(String(obj.code || '')) ? String(obj.code) : '';
+    var status = Number(obj.status || obj.http || (obj.context && obj.context.status)) || 0;
+    // Antwort ohne JSON, etwa vom vorgeschalteten Server: nur { message }. Ohne Netz ist code immer gesetzt.
+    var bare = !loose && !obj.name && 'message' in obj && obj.code === undefined && !/^\w*Error: /.test(msg);
+    if ((bare || obj.server === true) && !status && msg !== 'offline') status = Number(o.status) || 0;
+    var fault = status >= 500 || (obj.server === true && msg !== 'offline');
+    var answered = fault || !!code || status >= 400 || bare;
+
+    // Zeigt der Text Programmcode, ist es kein Netzabbruch, auch wenn „offline“ oder „timeout“ darin steht.
+    var shown = !answered && CRASH.test(name) ? crashText(text) : '';
+
+    if (name === 'AbortError' || (ASKS.test(where) && /^(NotAllowed|PermissionDenied|Security)Error$/.test(name))) return null;
+    // Standort: abgelehnt, nicht verfügbar oder zu langsam. Ton: Netz beim Laden weg.
+    if ('PERMISSION_DENIED' in obj || (obj.code && obj.code === obj.MEDIA_ERR_NETWORK)) return null;
+    if (FOREIGN.test(msg + ' ' + obj.stack)) return null;
+    if (!fault && !shown) {
+      // P0001: raise exception in unseren SQL-Funktionen, immer eine gewollte Ablehnung
+      if (NOISE.test(msg) || REFUSED.test(msg) || code === 'P0001' || status === 429) return null;
+      // Anmeldedienst: falsches Passwort, schwaches Passwort, abgelaufene Sitzung
+      if (/^Auth/.test(name) && (status >= 400 || name === 'AuthSessionMissingError')) return null;
+      // Speicher: 40 Fotos am Tag erreicht oder nicht mehr in der Gruppe
+      if (/^Storage/.test(name) && /row-level security/i.test(msg)) return null;
+      if (!answered && (NO_NET.test(msg) || isNetworkError({ message: msg || name, name: name, code: 1 }))) return null;
+      if (!answered && o.offline && !CRASH.test(name)) return null;
+    }
+    var src = ownSource(obj.stack, o.base);
+    if (o.file !== undefined) {
+      var at = ownSource(o.file + ':' + (Number(o.line) || 0), o.base);
+      src.file = src.file || at.file;
+      if (!src.file) return null;
+    } else if (loose && src.foreign) return null;
+
+    return {
+      version: Number(o.version) || 0,
+      place: cleanErrorText(where, 80).replace(/[^\wäöüÄÖÜß .:,()…-]/g, '') || 'Unbekannt',
+      kind: answered ? 'server' : loose || CRASH.test(name) ? 'absturz' : 'fehler',
+      code: code || (status >= 400 ? 'HTTP ' + status : fault ? 'HTTP 5xx' : bare ? 'HTTP' : /^[A-Za-z]\w{0,39}$/.test(name) ? name : ''),
+      source: answered ? '' : src.file, // beim Serverfehler stünde hier nur, wo er verpackt wurde
+      message: name === 'RangeError' ? '' : shown,
+      count: 1
+    };
+  }
+
+  function errorKey(x) { return JSON.stringify([x.version, x.place, x.kind, x.code, x.source, x.message]); }
+
+  /* Gelesene Warteliste: nur brauchbare Einträge. */
+  function errorList(raw) {
+    return asList(raw).filter(function (x) { return x && typeof x.place === 'string' && typeof x.count === 'number' && x.count > 0; }).slice(0, ERR_KINDS);
+  }
+
+  /* Gleiche zusammenzählen. Ist die Liste voll, bleiben die ersten: Sie sind meist die Ursache. */
+  function addError(list, entry) {
+    var key = errorKey(entry), known = false;
+    var out = list.map(function (x) {
+      if (errorKey(x) !== key) return x;
+      known = true;
+      return Object.assign({}, x, { count: Math.min(ERR_COUNT, x.count + entry.count) });
+    });
+    return known || out.length >= ERR_KINDS ? out : out.concat(entry);
+  }
+
+  /* Gesendetes abziehen. Was währenddessen dazukam, bleibt. */
+  function dropSent(list, sent) {
+    var done = {};
+    sent.forEach(function (x) { done[errorKey(x)] = x.count; });
+    return list.map(function (x) { return Object.assign({}, x, { count: x.count - (done[errorKey(x)] || 0) }); })
+      .filter(function (x) { return x.count > 0; });
+  }
+
   function csvCell(v) {
     var t = v == null ? '' : String(v);
     if (/^[=+@\t\r]/.test(t) || /^-[^0-9.,]/.test(t)) t = "'" + t;
@@ -1360,6 +1492,7 @@
     limitUrgency: limitUrgency,
     weakPassword: weakPassword,
     knownServerMessage: knownServerMessage,
+    cleanErrorText: cleanErrorText, errorEntry: errorEntry, errorList: errorList, addError: addError, dropSent: dropSent,
     csvCell: csvCell,
     drinksCsv: drinksCsv,
     fileSlug: fileSlug,

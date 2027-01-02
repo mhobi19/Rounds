@@ -160,7 +160,64 @@
 
   function logError(where, e) {
     console.error('[Runde] ' + where + ':', e);
+    noteError(where, e);
   }
+
+  /* ---------- Fehlerüberwachung ---------- */
+  /* Hier nie logError rufen und nichts anzeigen: Ein Fehler beim Melden endet still, sonst entsteht eine Schleife. */
+  var ERR_KEY = 'runde_errors';
+  var ERR_TICK_MS = 10000, ERR_GAP_MS = 60000, ERR_RETRY_MS = 300000;
+  var errSeen = new WeakSet(), errMem = null, errBusy = false, errNext = 0;
+
+  function readErrors() {
+    if (errMem) return errMem;
+    try { return Logic.errorList(JSON.parse(localStorage.getItem(ERR_KEY))); } catch (e) { return []; }
+  }
+
+  /* Speicher voll oder gesperrt: bis zum Schließen der App im Arbeitsspeicher. */
+  function writeErrors(list) {
+    try {
+      if (list.length) localStorage.setItem(ERR_KEY, JSON.stringify(list));
+      else localStorage.removeItem(ERR_KEY);
+      errMem = null;
+    } catch (e) { errMem = list; }
+  }
+
+  /* at: Datei und Zeile, nur bei Skriptfehlern. Derselbe Fehler zählt einmal, auch wenn ihn mehrere Stellen sehen. */
+  function noteError(where, e, at) {
+    try {
+      if (e && typeof e === 'object') {
+        if (errSeen.has(e)) return;
+        errSeen.add(e);
+      }
+      var entry = Logic.errorEntry(where, e, Object.assign({
+        base: location.origin, version: window.RoundsNotes.latest(), offline: navigator.onLine === false,
+        status: justBad() ? state.badStatus : 0
+      }, at));
+      if (entry) writeErrors(Logic.addError(readErrors(), entry));
+    } catch (err) { /* still */ }
+  }
+
+  async function sendErrors() {
+    if (errBusy || !sb || !state.session || state.offline || navigator.onLine === false || Date.now() < errNext) return;
+    // Läuft die Sitzung gleich ab, würde die Meldung sie erneuern. Das macht die Bibliothek selbst.
+    if (state.session.expires_at * 1000 < Date.now() + 120000) return;
+    var sent = readErrors();
+    if (!sent.length) return;
+    errBusy = true;
+    try {
+      var r = await sb.rpc('report_errors', { p_errors: sent });
+      if (!r.error) writeErrors(Logic.dropSent(readErrors(), sent));
+      // Funktion fehlt noch: erst nach dem nächsten Öffnen wieder versuchen.
+      errNext = !r.error ? Date.now() + ERR_GAP_MS : r.error.code === 'PGRST202' ? Infinity : Date.now() + ERR_RETRY_MS;
+    } catch (e) { errNext = Date.now() + ERR_RETRY_MS; }
+    errBusy = false;
+  }
+
+  window.addEventListener('error', function (e) {
+    noteError('Skriptfehler', e.error || e.message, { file: e.filename || '', line: e.lineno });
+  });
+  setInterval(sendErrors, ERR_TICK_MS);
 
   /* ---------- Start ---------- */
   var lastCsp = null;
@@ -249,10 +306,12 @@
     }, 45000);
   }
 
-  /* Merkt sich gestörte Antworten: Die Bibliothek versucht es still weiter, bis die Zeit um ist. */
+  /* Merkt sich gestörte Antworten: Die Bibliothek versucht es still weiter, bis die Zeit um ist. Die Fehlermeldung zählt nicht mit. */
   function watchedFetch(url, opts) {
+    if (/\/rpc\/report_errors$/.test(String(url))) return fetch(url, opts);
     return fetch(url, opts).then(function (r) {
       state.badAt = r.status >= 500 ? Date.now() : 0;
+      state.badStatus = r.status;
       return r;
     }, function (e) { state.badAt = 0; throw e; });
   }
@@ -493,7 +552,7 @@
   }
 
   /* Server kurz gestört (5xx) gilt wie kein Netz: Anmeldung und Stand bleiben. */
-  function loadError(r) { return r.status >= 500 ? Object.assign(new Error('offline'), { server: true }) : r.error; }
+  function loadError(r) { return r.status >= 500 ? Object.assign(new Error('offline'), { server: true, status: r.status }) : r.error; }
 
   async function loadGroups() {
     var uid = state.uid;
@@ -1305,7 +1364,7 @@
 
   async function initUsage() {
     var uid = state.uid;
-    state.usage = null; state.isOwner = false; state.admin = null;
+    state.usage = null; state.isOwner = false; state.admin = null; state.errs = null; state.errsErr = null;
     var r = await sb.rpc('is_app_owner');
     if (r.error) { logError('Admin-Prüfung', r.error); state.usageAsked = null; return; }
     if (uid !== state.uid) return;
@@ -1337,11 +1396,21 @@
     toast('Gespeichert.', 'good');
   }
 
+  async function loadErrors() {
+    var uid = state.uid;
+    var r = await sb.rpc('admin_errors');
+    if (uid !== state.uid) return;
+    if (r.error) { var err = Logic.answerError(r); logError('Fehlerliste laden', err); state.errsErr = humanError(err); }
+    else { state.errs = r.data || []; state.errsErr = null; }
+    if (state.tab === 'admin' && state.adminTab === 'errors') render(false);
+  }
+
   async function loadAdmin() {
+    loadErrors().catch(function (e) { logError('Fehlerliste laden', e); });
     var r = await sb.rpc('admin_stats');
-    if (r.error) { logError('Admin-Zahlen', r.error); state.adminErr = humanError(r.error); }
+    if (r.error) { var err = Logic.answerError(r); logError('Admin-Zahlen', err); state.adminErr = humanError(err); }
     else { state.admin = r.data; state.adminErr = null; }
-    if (state.tab === 'admin') render(false);
+    if (state.tab === 'admin' && state.adminTab !== 'errors') render(false);
   }
 
   /* keep: Seite bleibt an ihrer Stelle stehen, Fehler werden trotzdem gemeldet. */
@@ -4963,7 +5032,7 @@
     'consent-save': function () { return saveConsent(); },
     'usage-yes': function () { return setUsage('on'); },
     'usage-no': function () { return setUsage('off'); },
-    'admin-reload': function () { state.admin = null; state.adminErr = null; render(false); loadAdmin(); },
+    'admin-reload': function () { state.admin = null; state.adminErr = null; state.errs = null; state.errsErr = null; render(false); loadAdmin(); },
     'admintab': function (t) { var mode = t.getAttribute('data-mode'); softSwap(function () { state.adminTab = mode; render(false); }); },
     'tutorial-start': function () {
       closeSheet();

@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 90, date: '2. Januar', title: 'Fehler fallen früher auf', items: [
+      'Geht in der App etwas schief, meldet Rounds das jetzt selbst. So lässt es sich schneller beheben.',
+      'Gespeichert werden technische Angaben zum Fehler, ohne Namen, Konto, Orte oder Nachrichten. Mehr dazu steht im Datenschutz.'] },
     { v: 89, date: '1. Januar', title: 'Klare Meldungen', items: [
       'Ist der Server gestört, steht das jetzt da. „Kein Netz“ heißt wirklich kein Netz.',
       'Der Monatsrückblick erscheint nur, wenn es in dem Monat Einträge gibt.',

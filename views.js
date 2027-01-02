@@ -341,13 +341,31 @@
       '<div class="consent-foot"><button type="button" id="consent-save" class="btn primary wide" data-action="consent-save" disabled>Weiter</button></div></div>';
   }
 
+  var ERR_KINDS = { server: 'Serverfehler', absturz: 'Absturz', fehler: 'Fehler' };
+
+  function errorsView(state) {
+    if (state.errsErr) return '<p class="msg" role="alert">' + esc(state.errsErr) + '</p>';
+    if (!state.errs) return '<p class="tiny muted">Wird geladen …</p>';
+    if (!state.errs.length) return '<p class="muted">Keine Fehler in den letzten 30 Tagen</p>';
+    var line = function (label, value) { return value ? '<p class="adm-line"><span>' + label + '</span><b>' + esc(value) + '</b></p>' : ''; };
+    return '<p class="tiny muted">Letzte 30 Tage</p><div class="adm-list adm-err">' + state.errs.map(function (x) {
+      var title = x.source && /^(Skriptfehler|Unbehandelter Fehler)$/.test(x.place) ? 'Absturz in ' + x.source : x.place;
+      var d = new Date(x.last_at);
+      var when = isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return '<details class="adm-p"><summary><span class="adm-who"><b>' + esc(title) + '</b><small>' + esc('v' + x.version + (when ? ' · zuletzt ' + when : '')) + '</small></span>' +
+        '<span class="adm-cnt"><b>' + Logic.money(x.count) + '</b><small>mal</small></span></summary>' +
+        '<div class="adm-more">' + line('Art', ERR_KINDS[x.kind] || x.kind) + line('Code', x.code) + line('Datei', x.source) + line('Meldung', x.message) + '</div></details>';
+    }).join('') + '</div>';
+  }
+
   function adminView(state) {
     if (!state.isOwner) return '';
     var head = '<div class="stack adm"><div class="adm-head"><h2>Dashboard</h2><button type="button" class="linkbtn" data-action="admin-reload">Aktualisieren</button></div>';
+    var tab = state.adminTab === 'people' || state.adminTab === 'errors' ? state.adminTab : 'over';
+    head += seg('admintab', 'mode', [{ value: 'over', label: 'Übersicht' }, { value: 'people', label: 'Personen' }, { value: 'errors', label: 'Fehler' }], tab);
+    if (tab === 'errors') return head + errorsView(state) + '</div>';
     var a = state.admin;
     if (!a) return head + (state.adminErr ? '<p class="msg" role="alert">' + esc(state.adminErr) + '</p>' : '<p class="tiny muted">Wird geladen …</p>') + '</div>';
-    var tab = state.adminTab === 'people' ? 'people' : 'over';
-    head += seg('admintab', 'mode', [{ value: 'over', label: 'Übersicht' }, { value: 'people', label: 'Personen' }], tab);
     var day = function (iso) {
       var d = new Date(iso);
       return iso && !isNaN(d.getTime()) ? d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : 'keine Daten';
