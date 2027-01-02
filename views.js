@@ -672,7 +672,8 @@
   function pendingCard(i) {
     return '<article class="post pending">' +
       '<div class="shot-btn">' + (i.thumb ? '<img src="' + esc(i.thumb) + '" alt="">' : '') + '<span class="gain-chip wait">wartet</span></div>' +
-      '<div class="post-body"><div class="post-drink"><b>' + esc(Logic.drinkLabel(i.drink)) + '</b><span>' + fmt(i.drink.abv) + ' % · Foto liegt auf deinem Gerät</span></div></div>' +
+      '<div class="post-body"><div class="post-row"><div class="post-drink"><b>' + esc(Logic.drinkLabel(i.drink)) + '</b><span>' + fmt(i.drink.abv) + ' % · Foto liegt auf deinem Gerät</span></div>' +
+        '<button type="button" class="btn sm" data-action="discard-pending" data-id="' + esc(i.id) + '">Verwerfen</button></div></div>' +
     '</article>';
   }
 

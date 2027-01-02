@@ -779,8 +779,13 @@
     return typeof navigator !== 'undefined' && navigator.onLine === false && !e.code;
   }
 
-  /* Der Server selbst ist gestört (5xx), egal welcher Teil von Supabase antwortet. */
-  function serverFault(e) { return !!e && (e.server === true || Number(e.status) >= 500); }
+  /* Der Server selbst ist gestört (5xx), egal welcher Teil von Supabase antwortet.
+     Der Foto-Speicher meldet das auch als HTTP 400 mit statusCode '503'. Genau drei Ziffern: '42501' wäre ein Datenbank-Code. */
+  function storeFault(e) { return /^5\d\d$/.test(String(e.statusCode)); }
+  function serverFault(e) { return !!e && (e.server === true || Number(e.status) >= 500 || storeFault(e)); }
+
+  /* Kein Netz oder Server gestört: Eintrag behalten und später nochmal senden. */
+  function canWait(e) { return isNetworkError(e) || serverFault(e); }
 
   /* Kam eine Antwort? Nur für die Texte, das Verhalten richtet sich nach isNetworkError. */
   function serverAnswered(e) {
@@ -1251,7 +1256,7 @@
     var text = msg.replace(/^[A-Z]\w*Error: /, '');
     var loose = UNCAUGHT.test(where);
     var code = DB_CODE.test(String(obj.code || '')) ? String(obj.code) : '';
-    var status = Number(obj.status || obj.http || (obj.context && obj.context.status)) || 0;
+    var status = Number(storeFault(obj) ? obj.statusCode : obj.status || obj.http || (obj.context && obj.context.status)) || 0;
     // Antwort ohne JSON, etwa vom vorgeschalteten Server: nur { message }. Ohne Netz ist code immer gesetzt.
     var bare = !loose && !obj.name && 'message' in obj && obj.code === undefined && !/^\w*Error: /.test(msg);
     if ((bare || obj.server === true) && !status && msg !== 'offline') status = Number(o.status) || 0;
@@ -1439,7 +1444,7 @@
     counterDef: counterDef,
     countersSummary: countersSummary,
     isNetworkError: isNetworkError,
-    serverFault: serverFault,
+    serverFault: serverFault, canWait: canWait,
     serverAnswered: serverAnswered,
     answerError: answerError,
     serverDown: serverDown,

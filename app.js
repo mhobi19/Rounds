@@ -290,6 +290,7 @@
       if (document.hidden) return;
       if (state.offline) { render(true); if (navigator.onLine !== false) leaveOffline(); }
       else if (state.pending.length) flushQueue(false);
+      else flushCounters();
     });
     $('boot').hidden = true;
     setInterval(function () {
@@ -303,6 +304,7 @@
         if (navigator.onLine !== false) leaveOffline();
       }
       else if (state.pending.some(function (i) { return !i.failed; })) flushQueue(false);
+      else flushCounters();
     }, 45000);
   }
 
@@ -761,7 +763,7 @@
   async function sendDrink(item) {
     var up = await sb.storage.from(BUCKET).upload(item.path, item.blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
     if (up.error && String(up.error.statusCode) !== '409' && !/already exists|duplicate/i.test(String(up.error.message))) {
-      if (/row-level security/i.test(String(up.error.message))) throw new Error('Foto abgelehnt: 40 Fotos in 24 Stunden erreicht, oder du bist nicht mehr in der Gruppe.');
+      if (!Logic.serverFault(up.error) && /row-level security/i.test(String(up.error.message))) throw new Error('Foto abgelehnt: 40 Fotos in 24 Stunden erreicht, oder du bist nicht mehr in der Gruppe.');
       throw up.error;
     }
     var args = {
@@ -783,7 +785,8 @@
       logError('Doppel-Schutz fehlt (migration_paket34.sql)', r.error);
       r = await sb.rpc('log_drink', args);
     }
-    if (r.error && item.song && chatTableMissing(r.error)) {
+    // Auch eine gestörte Datenbank (503) nennt den „schema cache“.
+    if (r.error && !(r.status >= 500) && item.song && chatTableMissing(r.error)) {
       var se = new Error('Song braucht das Datenbank-Update (migration_paket18.sql). Song entfernen oder Update einspielen.');
       se.code = 'SONG_DB';
       throw se;
@@ -791,6 +794,13 @@
     if (r.error) throw Logic.answerError(r);
     return r.data || {};
   }
+
+  /* Nach einem 5xx endet der Durchlauf, und der Eintrag kommt beim nächsten Mal zuletzt dran. So hält er die anderen nicht auf. */
+  var faultedAt = {};
+  function faultedLast(a, b) { return (faultedAt[a.id] || 0) - (faultedAt[b.id] || 0); }
+
+  /* Während des Sendens verworfen: nicht mehr senden und nicht wieder ablegen. */
+  var discarded = {};
 
   async function flushQueue(manual) {
     flushCounters();
@@ -801,12 +811,14 @@
     var sent = 0, pts = 0, capped = 0;
     try {
       var list = await window.RundeQueue.all();
+      list.sort(faultedLast);
       for (var i = 0; i < list.length; i++) {
         var item = list[i];
-        if (item.userId !== state.uid || item.failed) continue;
+        if (item.userId !== state.uid || item.failed || discarded[item.id]) continue;
         try {
           // Ohne gültige Anmeldung würde der Server ablehnen und das Getränk bliebe als Fehler liegen.
-          if (!(await readSession())) break;
+          if (!(await readSession()) || state.uid !== item.userId) break;
+          if (discarded[item.id]) continue;
           var res = await sendDrink(item);
           dropPending(state.pending.filter(function (p) { return p.id === item.id; }));
           await window.RundeQueue.remove(item.id);
@@ -814,8 +826,14 @@
           pts += Number(res.points) || 0;
           if (res.capped) capped++;
         } catch (e) {
-          if (Logic.isNetworkError(e)) { logError('Warteschlange: kein Netz', e); noteFail(e); break; }
           if (state.uid !== item.userId) break;
+          if (Logic.canWait(e)) {
+            var fault = Logic.serverFault(e);
+            if (fault) faultedAt[item.id] = Date.now();
+            logError('Warteschlange: ' + (fault ? 'Server gestört' : 'kein Netz'), e);
+            noteFail(e);
+            break;
+          }
           if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
             logError('Warteschlange: Datenbank-Update fehlt', e);
             if (manual) toast('Die Datenbank ist noch nicht aktualisiert (migration_paket3.sql). Das Getränk bleibt gespeichert.', 'bad', 6000);
@@ -824,6 +842,7 @@
           logError('Warteschlange: Getränk abgelehnt', e);
           item.failed = humanError(e);
           await window.RundeQueue.update(item);
+          if (discarded[item.id]) await window.RundeQueue.remove(item.id);
         }
       }
     } catch (e) {
@@ -915,7 +934,9 @@
   async function flushCounters() {
     if (flushingCounters || !sb || !state.session || state.offline || !state.uid) return;
     if (navigator.onLine === false) return;
-    var list = readCounterQueue();
+    var uid = state.uid;
+    // Nur die Reihenfolge beim Senden. Gespeichert bleibt sie, „Minus“ nimmt den neuesten.
+    var list = readCounterQueue().sort(faultedLast);
     if (!list.length) return;
     flushingCounters = true;
     var done = {}, sent = 0, stop = false;
@@ -923,16 +944,26 @@
       for (var i = 0; i < list.length && !stop; i++) {
         var item = list[i];
         try {
+          // Ohne gültige Anmeldung würde der Server ablehnen und der Zähler wäre weg.
+          if (!(await readSession()) || state.uid !== uid) break;
           var r = await sb.rpc('log_counter', counterArgs(item));
           if (r.error) throw Logic.answerError(r);
           done[item.id] = true; sent++;
         } catch (e) {
-          if (Logic.isNetworkError(e)) { logError('Zähler-Warteschlange: kein Netz', e); noteFail(e); stop = true; }
+          if (state.uid !== uid) break;
+          if (Logic.canWait(e)) {
+            var fault = Logic.serverFault(e);
+            if (fault) faultedAt[item.id] = Date.now();
+            logError('Zähler-Warteschlange: ' + (fault ? 'Server gestört' : 'kein Netz'), e);
+            noteFail(e); stop = true;
+          }
           else if (/could not find the function|schema cache|PGRST20/i.test(String((e && e.message) || '') + String((e && e.code) || ''))) {
             logError('Zähler-Warteschlange: Datenbank-Update fehlt (migration_paket15.sql)', e); stop = true;
           } else { logError('Zähler-Warteschlange: abgelehnt', e); done[item.id] = true; }
         }
       }
+      // Konto gewechselt: Die Liste gehört jetzt jemand anderem. Schon Gesendetes erkennt der Server später an der ID.
+      if (state.uid !== uid) return;
       writeCounterQueue(readCounterQueue().filter(function (i) { return !done[i.id]; }));
     } catch (e) {
       logError('Zähler-Warteschlange', e);
@@ -956,6 +987,7 @@
     renderCounters();
     try {
       if (offline) throw Logic.offlineError(state);
+      await readSession(); // Anmeldedienst gestört: gilt wie kein Netz, sonst käme eine Ablehnung
       if (file) {
         var blob = await fileToBlob(file);
         item.path = gid + '/' + state.uid + '/' + uuid() + '.jpg';
@@ -972,7 +1004,8 @@
       else toast('Gezählt.', null, 1500);
       refreshGroupData(true);
     } catch (e) {
-      if (Logic.isNetworkError(e) && !file) {
+      if (Logic.canWait(e) && !file) {
+        if (Logic.serverFault(e)) logError('Zähler speichern', e);
         try {
           var q = readCounterQueue(); q.push(item); writeCounterQueue(q);
           cs.rows.unshift({ kind: kind, party_day: item.partyDay, points: 0 });
@@ -984,7 +1017,8 @@
         }
       } else {
         logError('Zähler speichern', e);
-        if (item.path) sb.storage.from(BUCKET).remove([item.path]).then(function (x) { if (x.error) logError('Foto aufräumen', x.error); });
+        // Nach einem 5xx kann der Zähler samt Foto schon gespeichert sein.
+        if (item.path && !Logic.serverFault(e)) sb.storage.from(BUCKET).remove([item.path]).then(function (x) { if (x.error) logError('Foto aufräumen', x.error); });
         toast(Logic.isNetworkError(e) ? 'Foto konnte nicht gesendet werden. ' + Logic.netText({ server: Logic.serverAnswered(e) }, 'Kein Netz.') : humanError(e), 'bad', 4200);
       }
     } finally {
@@ -4382,6 +4416,7 @@
     };
     try {
       if (navigator.onLine === false || state.offline) throw Logic.offlineError(state);
+      await readSession(); // Anmeldedienst gestört: gilt wie kein Netz, sonst käme eine Ablehnung
       var res = await sendDrink(item);
       firePush(item.groupId, 'drink');
       rememberRecent(item.drink);
@@ -4399,7 +4434,8 @@
       await refreshGroupData(false);
       maybeHeimweg();
     } catch (e) {
-      if (Logic.isNetworkError(e)) {
+      if (Logic.canWait(e)) {
+        if (Logic.serverFault(e)) logError('Getränk speichern', e);
         try {
           await window.RundeQueue.add(item);
           rememberRecent(item.drink);
@@ -5001,8 +5037,10 @@
     },
     'discard-pending': async function (t) {
       if (await ask({ title: 'Getränk verwerfen?', text: 'Foto und Eintrag werden entfernt. Es zählt dann nicht.', ok: 'Verwerfen', danger: true }) === null) return;
-      try { await window.RundeQueue.remove(t.getAttribute('data-id')); }
-      catch (e) { logError('Verwerfen', e); toast('Konnte nicht verworfen werden.', 'bad'); return; }
+      var id = t.getAttribute('data-id');
+      discarded[id] = true;
+      try { await window.RundeQueue.remove(id); }
+      catch (e) { delete discarded[id]; logError('Verwerfen', e); toast('Konnte nicht verworfen werden.', 'bad'); return; }
       await refreshPending();
       render(true);
     },

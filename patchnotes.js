@@ -2,6 +2,9 @@
 (function (root) {
   'use strict';
   var LIST = [
+    { v: 91, date: '2. Januar', title: 'Nichts geht verloren', items: [
+      'Ist der Server gestört, warten Getränke und Zähler auf deinem Gerät. Rounds sendet sie von selbst, sobald er wieder antwortet.',
+      'Zähler mit Foto brauchen weiterhin eine Verbindung. Ohne Foto geht es immer.'] },
     { v: 90, date: '2. Januar', title: 'Fehler fallen früher auf', items: [
       'Geht in der App etwas schief, meldet Rounds das jetzt selbst. So lässt es sich schneller beheben.',
       'Gespeichert werden technische Angaben zum Fehler, ohne Namen, Konto, Orte oder Nachrichten. Mehr dazu steht im Datenschutz.'] },
